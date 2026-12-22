@@ -190,9 +190,58 @@
   let openStorage = null;
   let storageUnits = [];
   let levelObstacles = [];
+  let solidCache = []; // Precomputed AABB rectangles for fast collision checks
+  let collisionFeedbackTimer = 0;
   let storageUiRefreshTimer = 0;
   let interactionToast = { text: "", timer: 0 };
   let consumeEffects = [];
+
+  function rebuildSolidCache() {
+    solidCache = [
+      ...levelObstacles.map((o) => ({
+        x: o.x,
+        y: o.y,
+        width: o.width,
+        height: o.height,
+        type: o.type,
+      })),
+      ...storageUnits.map((u) => ({
+        x: u.x - u.width / 2,
+        y: u.y - u.height / 2 + 12,
+        width: u.width,
+        height: u.height - 12,
+        type: u.type,
+      })),
+    ];
+  }
+
+  function isRectOverlapping(a, b, padding = 0) {
+    return (
+      a.x + a.width + padding > b.x &&
+      a.x - padding < b.x + b.width &&
+      a.y + a.height + padding > b.y &&
+      a.y - padding < b.y + b.height
+    );
+  }
+
+  function ensureFoodClearOfObstacles(item) {
+    const r = item.radius || 20;
+    const foodBox = { x: item.x - r, y: item.y - r, width: r * 2, height: r * 2 };
+
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+      const overlaps = solidCache.some((s) => isRectOverlapping(foodBox, s, 8));
+      if (!overlaps) {
+        return;
+      }
+      // Nudge outward toward the nearest clear floor lane
+      const dx = GAME_CONFIG.width / 2 - item.x;
+      const dy = 415 - item.y;
+      item.x += Math.sign(dx || 1) * 20;
+      item.y += Math.sign(dy || 1) * 14;
+      foodBox.x = item.x - r;
+      foodBox.y = item.y - r;
+    }
+  }
 
   function spawnLevelObstacles(levelId) {
     if (levelId === 1) {
@@ -480,9 +529,11 @@
       ui.levelCompleteModal.hidden = true;
       ui.levelCompleteModal.classList.remove("active");
     }
-    spawnLevelFood(level.id);
     spawnLevelStorage(level.id);
     spawnLevelObstacles(level.id);
+    rebuildSolidCache();
+    spawnLevelFood(level.id);
+    foodItems.forEach(ensureFoodClearOfObstacles);
     updateHud();
     if (ui.hudLevelCode) {
       ui.hudLevelCode.textContent = level.code;
@@ -654,53 +705,64 @@
       player.vy = moveToward(player.vy, 0, player.friction * dt);
     }
 
+    // Axis-separated AABB resolution for smooth corner sliding
+    let hitSolid = false;
+
+    // 1. Move & resolve X axis
     player.x += player.vx * dt;
-    player.y += player.vy * dt;
-
-    // Resolve solid collisions against obstacles and storage units
-    const solids = [
-      ...levelObstacles,
-      ...storageUnits.map((u) => ({
-        x: u.x - u.width / 2,
-        y: u.y - u.height / 2 + 12,
-        width: u.width,
-        height: u.height - 12,
-      })),
-    ];
-
-    solids.forEach((box) => {
+    for (let i = 0; i < solidCache.length; i += 1) {
+      const box = solidCache[i];
       const pLeft = player.x + player.hitbox.offsetX;
       const pRight = pLeft + player.hitbox.width;
       const pTop = player.y + player.hitbox.offsetY;
       const pBottom = pTop + player.hitbox.height;
 
-      const bLeft = box.x;
-      const bRight = box.x + box.width;
-      const bTop = box.y;
-      const bBottom = box.y + box.height;
-
-      if (pRight > bLeft && pLeft < bRight && pBottom > bTop && pTop < bBottom) {
-        const overlapLeft = pRight - bLeft;
-        const overlapRight = bRight - pLeft;
-        const overlapTop = pBottom - bTop;
-        const overlapBottom = bBottom - pTop;
-        const minOverlap = Math.min(overlapLeft, overlapRight, overlapTop, overlapBottom);
-
-        if (minOverlap === overlapLeft) {
-          player.x -= overlapLeft;
-          player.vx = 0;
-        } else if (minOverlap === overlapRight) {
-          player.x += overlapRight;
-          player.vx = 0;
-        } else if (minOverlap === overlapTop) {
-          player.y -= overlapTop;
-          player.vy = 0;
-        } else {
-          player.y += overlapBottom;
-          player.vy = 0;
+      if (
+        pRight > box.x &&
+        pLeft < box.x + box.width &&
+        pBottom > box.y &&
+        pTop < box.y + box.height
+      ) {
+        if (player.vx > 0) {
+          player.x = box.x - (player.hitbox.offsetX + player.hitbox.width);
+        } else if (player.vx < 0) {
+          player.x = box.x + box.width - player.hitbox.offsetX;
         }
+        player.vx = 0;
+        hitSolid = true;
       }
-    });
+    }
+
+    // 2. Move & resolve Y axis
+    player.y += player.vy * dt;
+    for (let i = 0; i < solidCache.length; i += 1) {
+      const box = solidCache[i];
+      const pLeft = player.x + player.hitbox.offsetX;
+      const pRight = pLeft + player.hitbox.width;
+      const pTop = player.y + player.hitbox.offsetY;
+      const pBottom = pTop + player.hitbox.height;
+
+      if (
+        pRight > box.x &&
+        pLeft < box.x + box.width &&
+        pBottom > box.y &&
+        pTop < box.y + box.height
+      ) {
+        if (player.vy > 0) {
+          player.y = box.y - (player.hitbox.offsetY + player.hitbox.height);
+        } else if (player.vy < 0) {
+          player.y = box.y + box.height - player.hitbox.offsetY;
+        }
+        player.vy = 0;
+        hitSolid = true;
+      }
+    }
+
+    if (hitSolid) {
+      collisionFeedbackTimer = 0.18;
+    } else if (collisionFeedbackTimer > 0) {
+      collisionFeedbackTimer = Math.max(0, collisionFeedbackTimer - dt);
+    }
 
     // Clamp player collision box inside playable boundaries
     const minX = PLAY_BOUNDS.left - player.hitbox.offsetX;
@@ -1497,6 +1559,15 @@
     ctx.beginPath();
     ctx.ellipse(0, 0, 22, 7, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // Subtle collision feedback ring when bumping into an obstacle
+    if (collisionFeedbackTimer > 0) {
+      ctx.strokeStyle = `rgba(217, 155, 56, ${(collisionFeedbackTimer / 0.18 * 0.85).toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 27, 10, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Flip horizontally based on facing direction
     ctx.scale(facing, 1);
