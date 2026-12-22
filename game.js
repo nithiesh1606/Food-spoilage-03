@@ -621,6 +621,7 @@
     volumeSlider: document.getElementById("volume-slider"),
     pauseModal: document.getElementById("pause-modal"),
     btnResume: document.getElementById("btn-resume"),
+    btnRestartPause: document.getElementById("btn-restart-pause"),
     hudObjectives: document.getElementById("hud-objectives"),
     hudObjectivesL2: document.getElementById("hud-objectives-l2"),
     objL2A: document.getElementById("obj-l2-a"),
@@ -733,6 +734,16 @@
       player.hunger = 55;
     }
     consumeEffects = [];
+    interactionToast = { text: "", timer: 0 };
+    collisionFeedbackTimer = 0;
+    hazardHitCooldown = 0;
+    storageUiRefreshTimer = 0;
+    activeInteraction = null;
+    activeStorageTarget = null;
+    keys.left = false;
+    keys.right = false;
+    keys.up = false;
+    keys.down = false;
     closeStorageModal();
     if (ui.levelCompleteModal) {
       ui.levelCompleteModal.hidden = true;
@@ -764,7 +775,13 @@
     showScreen("level");
   }
 
+  let eventsBound = false;
+
   function bindEvents() {
+    if (eventsBound) {
+      return;
+    }
+    eventsBound = true;
     if (ui.btnPlay) {
       ui.btnPlay.addEventListener("click", () => startLevel(1));
     }
@@ -811,6 +828,12 @@
     }
     if (ui.btnResume) {
       ui.btnResume.addEventListener("click", () => setPaused(false));
+    }
+    if (ui.btnRestartPause) {
+      ui.btnRestartPause.addEventListener("click", () => {
+        setPaused(false);
+        startLevel(state.currentLevelId);
+      });
     }
     if (ui.btnNextLevel) {
       ui.btnNextLevel.addEventListener("click", () => startLevel(2));
