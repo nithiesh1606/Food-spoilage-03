@@ -376,9 +376,18 @@ body {
 
 /* Level Placeholder Screen */
 .level-screen {
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: stretch;
-  background: rgba(8, 11, 8, 0.35);
+  background: transparent;
+  pointer-events: none;
+}
+
+.level-screen .level-hud {
+  pointer-events: auto;
+}
+
+.level-placeholder-banner {
+  display: none;
 }
 
 .level-hud {

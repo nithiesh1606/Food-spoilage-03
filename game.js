@@ -53,6 +53,63 @@
     lastTimestamp: 0,
   };
 
+  // Playable movement bounds (floor area inside the 1280x720 canvas)
+  const PLAY_BOUNDS = {
+    left: 36,
+    right: 1244,
+    top: 300,
+    bottom: 694,
+  };
+
+  // Distinct 2D survival character with smooth velocity and collision box
+  const player = {
+    x: 640,
+    y: 520,
+    width: 44,
+    height: 68,
+    vx: 0,
+    vy: 0,
+    maxSpeed: 280,
+    accel: 1800,
+    friction: 1500,
+    facing: 1, // 1 = right, -1 = left
+    isMoving: false,
+    walkCycle: 0,
+    // Collision hitbox relative to player center-bottom (x, y)
+    hitbox: {
+      offsetX: -18,
+      offsetY: -54,
+      width: 36,
+      height: 54,
+    },
+    getBounds() {
+      return {
+        left: this.x + this.hitbox.offsetX,
+        right: this.x + this.hitbox.offsetX + this.hitbox.width,
+        top: this.y + this.hitbox.offsetY,
+        bottom: this.y + this.hitbox.offsetY + this.hitbox.height,
+        width: this.hitbox.width,
+        height: this.hitbox.height,
+      };
+    },
+    reset() {
+      this.x = 640;
+      this.y = 520;
+      this.vx = 0;
+      this.vy = 0;
+      this.facing = 1;
+      this.isMoving = false;
+      this.walkCycle = 0;
+    },
+  };
+
+  const keys = {
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+  };
+
   // Ambient floating dust/spore particles
   const dustParticles = Array.from({ length: 28 }, (_, i) => ({
     x: (i * 97) % GAME_CONFIG.width,
@@ -139,6 +196,7 @@
     }
 
     state.currentLevelId = level.id;
+    player.reset();
     if (ui.hudLevelCode) {
       ui.hudLevelCode.textContent = level.code;
     }
@@ -178,8 +236,109 @@
     window.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && state.screen !== "menu") {
         showScreen("menu");
+        return;
       }
+
+      const key = event.key.toLowerCase();
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
+        if (state.screen === "level") {
+          event.preventDefault();
+        }
+      }
+
+      if (key === "a" || key === "arrowleft") keys.left = true;
+      if (key === "d" || key === "arrowright") keys.right = true;
+      if (key === "w" || key === "arrowup") keys.up = true;
+      if (key === "s" || key === "arrowdown") keys.down = true;
     });
+
+    window.addEventListener("keyup", (event) => {
+      const key = event.key.toLowerCase();
+      if (key === "a" || key === "arrowleft") keys.left = false;
+      if (key === "d" || key === "arrowright") keys.right = false;
+      if (key === "w" || key === "arrowup") keys.up = false;
+      if (key === "s" || key === "arrowdown") keys.down = false;
+    });
+
+    window.addEventListener("blur", () => {
+      keys.left = false;
+      keys.right = false;
+      keys.up = false;
+      keys.down = false;
+    });
+  }
+
+  function moveToward(current, target, maxDelta) {
+    if (current < target) {
+      return Math.min(current + maxDelta, target);
+    }
+    if (current > target) {
+      return Math.max(current - maxDelta, target);
+    }
+    return target;
+  }
+
+  function updatePlayer(dt) {
+    let inputX = 0;
+    let inputY = 0;
+
+    if (keys.left) inputX -= 1;
+    if (keys.right) inputX += 1;
+    if (keys.up) inputY -= 1;
+    if (keys.down) inputY += 1;
+
+    // Normalize diagonal movement so speed stays consistent
+    if (inputX !== 0 && inputY !== 0) {
+      const inv = 1 / Math.SQRT2;
+      inputX *= inv;
+      inputY *= inv;
+    }
+
+    if (inputX !== 0 || inputY !== 0) {
+      const targetVx = inputX * player.maxSpeed;
+      const targetVy = inputY * player.maxSpeed;
+      player.vx = moveToward(player.vx, targetVx, player.accel * dt);
+      player.vy = moveToward(player.vy, targetVy, player.accel * dt);
+      if (inputX > 0.05) player.facing = 1;
+      if (inputX < -0.05) player.facing = -1;
+    } else {
+      player.vx = moveToward(player.vx, 0, player.friction * dt);
+      player.vy = moveToward(player.vy, 0, player.friction * dt);
+    }
+
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+
+    // Clamp player collision box inside playable boundaries
+    const minX = PLAY_BOUNDS.left - player.hitbox.offsetX;
+    const maxX = PLAY_BOUNDS.right - (player.hitbox.offsetX + player.hitbox.width);
+    const minY = PLAY_BOUNDS.top - player.hitbox.offsetY;
+    const maxY = PLAY_BOUNDS.bottom - (player.hitbox.offsetY + player.hitbox.height);
+
+    if (player.x < minX) {
+      player.x = minX;
+      player.vx = 0;
+    } else if (player.x > maxX) {
+      player.x = maxX;
+      player.vx = 0;
+    }
+
+    if (player.y < minY) {
+      player.y = minY;
+      player.vy = 0;
+    } else if (player.y > maxY) {
+      player.y = maxY;
+      player.vy = 0;
+    }
+
+    const speed = Math.hypot(player.vx, player.vy);
+    player.isMoving = speed > 12;
+
+    if (player.isMoving) {
+      player.walkCycle += dt * (6 + (speed / player.maxSpeed) * 6);
+    } else {
+      player.walkCycle = 0;
+    }
   }
 
   function update(dt) {
@@ -191,6 +350,10 @@
         p.y = GAME_CONFIG.height + 10;
       }
     });
+
+    if (state.screen === "level") {
+      updatePlayer(dt);
+    }
   }
 
   function drawWoodenCrate(x, y, w, h, label) {
@@ -432,12 +595,143 @@
     ctx.fillRect(0, 0, width, height);
   }
 
+  function drawPlayer() {
+    const px = player.x;
+    const py = player.y;
+    const facing = player.facing;
+    const swing = player.isMoving ? Math.sin(player.walkCycle) : 0;
+    const bob = player.isMoving ? Math.abs(Math.cos(player.walkCycle)) * 3.5 : Math.sin(state.elapsedTime * 3) * 1.1;
+
+    ctx.save();
+    ctx.translate(px, py);
+
+    // Ground contact shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 22, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Flip horizontally based on facing direction
+    ctx.scale(facing, 1);
+
+    // Back leg
+    ctx.save();
+    ctx.translate(-5, -18 - bob * 0.4);
+    ctx.rotate(-swing * 0.45);
+    ctx.fillStyle = "#1b3140";
+    ctx.fillRect(-5, 0, 10, 18);
+    ctx.fillStyle = "#1f1d1a";
+    ctx.fillRect(-6, 15, 13, 6);
+    ctx.restore();
+
+    // Backpack (behind torso)
+    ctx.fillStyle = "#5b6d49";
+    ctx.strokeStyle = "#141a12";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-21, -46 - bob, 13, 24, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Front leg
+    ctx.save();
+    ctx.translate(5, -18 - bob * 0.4);
+    ctx.rotate(swing * 0.45);
+    ctx.fillStyle = "#26485e";
+    ctx.fillRect(-5, 0, 10, 18);
+    ctx.fillStyle = "#2a2723";
+    ctx.fillRect(-6, 15, 13, 6);
+    ctx.restore();
+
+    // Torso (distinct teal-blue survival jacket)
+    ctx.fillStyle = "#2f7c99";
+    ctx.strokeStyle = "#0e1d24";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-13, -48 - bob, 26, 32, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // High-visibility chest strap
+    ctx.fillStyle = "#d9c273";
+    ctx.fillRect(-11, -38 - bob, 22, 4);
+    ctx.fillRect(-4, -48 - bob, 4, 24);
+
+    // Front arm
+    ctx.save();
+    ctx.translate(2, -43 - bob);
+    ctx.rotate(swing * 0.5);
+    ctx.fillStyle = "#3b92b2";
+    ctx.strokeStyle = "#0e1d24";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-4, 0, 8, 20, 3);
+    ctx.fill();
+    ctx.stroke();
+    // Gloved hand
+    ctx.fillStyle = "#26231f";
+    ctx.beginPath();
+    ctx.arc(0, 20, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Head
+    ctx.fillStyle = "#e2bfa0";
+    ctx.strokeStyle = "#241911";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(1, -57 - bob, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Eye
+    ctx.fillStyle = "#161a1d";
+    ctx.beginPath();
+    ctx.arc(5, -58 - bob, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Survival beanie / cap with headlamp
+    ctx.fillStyle = "#224657";
+    ctx.beginPath();
+    ctx.arc(0, -60 - bob, 11.5, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#0e1d24";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Headlamp accent
+    ctx.fillStyle = "#e8f2a2";
+    ctx.beginPath();
+    ctx.arc(10, -62 - bob, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function render() {
     if (!ctx) {
       return;
     }
     ctx.clearRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
     drawEnvironment();
+
+    if (state.screen === "level") {
+      // Subtle floor boundary outline during active play
+      ctx.save();
+      ctx.strokeStyle = "rgba(143, 179, 89, 0.16)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 8]);
+      ctx.strokeRect(
+        PLAY_BOUNDS.left,
+        PLAY_BOUNDS.top,
+        PLAY_BOUNDS.right - PLAY_BOUNDS.left,
+        PLAY_BOUNDS.bottom - PLAY_BOUNDS.top
+      );
+      ctx.restore();
+
+      drawPlayer();
+    }
   }
 
   function gameLoop(timestamp) {
