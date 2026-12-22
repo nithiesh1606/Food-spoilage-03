@@ -710,6 +710,12 @@ body {
   white-space: nowrap;
 }
 
+.volume-slider {
+  width: 64px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 .level-placeholder-banner {
   margin: auto;
   padding: 24px 36px;

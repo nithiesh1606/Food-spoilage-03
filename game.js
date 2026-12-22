@@ -58,6 +58,78 @@
     lastTimestamp: 0,
   };
 
+  // Safe procedural Web Audio synthesizer (no external files required)
+  const audio = {
+    ctx: null,
+    volume: 0.6,
+    muted: false,
+    stepCooldown: 0,
+    ensureCtx() {
+      if (this.muted || this.volume <= 0) return null;
+      try {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return null;
+          this.ctx = new AudioCtx();
+        }
+        if (this.ctx.state === "suspended") {
+          this.ctx.resume().catch(() => {});
+        }
+        return this.ctx;
+      } catch {
+        return null;
+      }
+    },
+    tone(freq, endFreq, duration, type = "sine", gainScale = 0.14) {
+      const ctxA = this.ensureCtx();
+      if (!ctxA) return;
+      try {
+        const now = ctxA.currentTime;
+        const osc = ctxA.createOscillator();
+        const gain = ctxA.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (endFreq && endFreq !== freq) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+        }
+        gain.gain.setValueAtTime(gainScale * this.volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(ctxA.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      } catch {
+        // Never break gameplay on audio errors
+      }
+    },
+    playWalk() {
+      if (this.stepCooldown > 0) return;
+      this.stepCooldown = 0.28;
+      this.tone(110, 65, 0.06, "triangle", 0.08);
+    },
+    playPickup() {
+      this.tone(420, 660, 0.11, "sine", 0.14);
+    },
+    playConsume() {
+      this.tone(320, 520, 0.08, "triangle", 0.16);
+      setTimeout(() => this.tone(480, 720, 0.12, "sine", 0.12), 70);
+    },
+    playStorage() {
+      this.tone(240, 180, 0.1, "square", 0.07);
+    },
+    playSpoilWarning() {
+      this.tone(520, 260, 0.22, "sawtooth", 0.09);
+    },
+    playComplete() {
+      this.tone(440, 440, 0.12, "triangle", 0.16);
+      setTimeout(() => this.tone(554, 554, 0.12, "triangle", 0.16), 110);
+      setTimeout(() => this.tone(659, 659, 0.25, "triangle", 0.18), 220);
+    },
+    playGameOver() {
+      this.tone(260, 110, 0.35, "sawtooth", 0.12);
+    },
+  };
+
   const objectives = {
     step1Done: false,
     step2Done: false,
@@ -545,6 +617,8 @@
     hudScoreValue: document.getElementById("hud-score-value"),
     hudTimeValue: document.getElementById("hud-time-value"),
     btnPause: document.getElementById("btn-pause"),
+    btnMute: document.getElementById("btn-mute"),
+    volumeSlider: document.getElementById("volume-slider"),
     pauseModal: document.getElementById("pause-modal"),
     btnResume: document.getElementById("btn-resume"),
     hudObjectives: document.getElementById("hud-objectives"),
@@ -715,6 +789,21 @@
       ui.btnPause.addEventListener("click", () => {
         if (state.screen === "level") {
           setPaused(!state.paused);
+        }
+      });
+    }
+    if (ui.btnMute) {
+      ui.btnMute.addEventListener("click", () => {
+        audio.muted = !audio.muted;
+        ui.btnMute.textContent = audio.muted ? "MUTE" : "SFX";
+      });
+    }
+    if (ui.volumeSlider) {
+      ui.volumeSlider.addEventListener("input", (event) => {
+        audio.volume = Number(event.target.value) / 100;
+        if (audio.volume > 0 && audio.muted) {
+          audio.muted = false;
+          if (ui.btnMute) ui.btnMute.textContent = "SFX";
         }
       });
     }
@@ -952,6 +1041,7 @@
 
     if (player.isMoving) {
       player.walkCycle += dt * (6 + (speed / player.maxSpeed) * 6);
+      audio.playWalk();
     } else {
       player.walkCycle = 0;
     }
@@ -1177,11 +1267,13 @@
       ui.gameOverModal.hidden = false;
       ui.gameOverModal.classList.add("active");
     }
+    audio.playGameOver();
   }
 
   function completeLevel(levelId, storedCount) {
     state.levelCompleted = true;
     closeStorageModal();
+    audio.playComplete();
     // Reward completing objectives quickly
     const timeBonus = Math.round(state.remainingTime * 2);
     state.score += timeBonus;
@@ -1248,6 +1340,7 @@
     player.inventory.push(item);
     activeInteraction = null;
     spawnConsumeEffect(item.x, item.y, `PICKED UP`, "#8fb359");
+    audio.playPickup();
     interactionToast = {
       text: `Picked up ${item.name} (${Math.ceil(item.freshness)}% fresh)`,
       timer: 2.0,
@@ -1331,6 +1424,7 @@
     state.score += Math.round(gain * (0.5 + item.freshness / 100));
 
     spawnConsumeEffect(item.x, item.y, `+${gain} HUNGER`, item.color || "#8fb359");
+    audio.playConsume();
     updateHud();
 
     interactionToast = {
@@ -1341,6 +1435,7 @@
 
   function openStorageModal(unit) {
     openStorage = unit;
+    audio.playStorage();
     keys.left = false;
     keys.right = false;
     keys.up = false;
@@ -1541,6 +1636,7 @@
           item.freshness = 0;
           item.spoiled = true;
           state.score = Math.max(0, state.score - 20);
+          audio.playSpoilWarning();
           interactionToast = { text: `${item.name} spoiled! (-20 pts)`, timer: 2.2 };
         }
       }
@@ -1567,6 +1663,7 @@
           item.freshness = 0;
           item.spoiled = true;
           state.score = Math.max(0, state.score - 20);
+          audio.playSpoilWarning();
           interactionToast = { text: `${item.name} spoiled! (-20 pts)`, timer: 2.2 };
         }
       }
@@ -1709,6 +1806,9 @@
 
   function update(dt) {
     state.elapsedTime += dt;
+    if (audio.stepCooldown > 0) {
+      audio.stepCooldown = Math.max(0, audio.stepCooldown - dt);
+    }
 
     dustParticles.forEach((p) => {
       p.y += p.speedY * dt;
@@ -2715,6 +2815,23 @@
 
       drawConsumeEffects();
       drawInteractionToast();
+
+      // Critical hunger screen-edge red pulse feedback
+      if (player.hunger <= 25) {
+        const alpha = 0.14 + Math.abs(Math.sin(state.elapsedTime * 5)) * 0.22;
+        const grad = ctx.createRadialGradient(
+          GAME_CONFIG.width / 2,
+          GAME_CONFIG.height / 2,
+          GAME_CONFIG.height * 0.28,
+          GAME_CONFIG.width / 2,
+          GAME_CONFIG.height / 2,
+          GAME_CONFIG.width * 0.65
+        );
+        grad.addColorStop(0, "rgba(0, 0, 0, 0)");
+        grad.addColorStop(1, `rgba(210, 46, 38, ${alpha.toFixed(2)})`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, GAME_CONFIG.width, GAME_CONFIG.height);
+      }
     }
   }
 
