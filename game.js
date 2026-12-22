@@ -194,20 +194,20 @@
 
     if (levelId === 1) {
       foodItems.push(
-        createFoodItem("apple", 330, 420, { freshness: 96 }),
-        createFoodItem("bread", 540, 595, { freshness: 88 }),
-        createFoodItem("meat", 790, 415, { freshness: 78 }),
-        createFoodItem("milk", 920, 580, { freshness: 84 }),
-        createFoodItem("vegetables", 460, 470, { freshness: 92 }),
-        createFoodItem("apple", 710, 610, { freshness: 72 })
+        createFoodItem("apple", 330, 420),
+        createFoodItem("bread", 540, 595),
+        createFoodItem("meat", 790, 415),
+        createFoodItem("milk", 920, 580),
+        createFoodItem("vegetables", 460, 470),
+        createFoodItem("apple", 710, 610)
       );
     } else {
       foodItems.push(
-        createFoodItem("meat", 360, 440, { freshness: 90 }),
-        createFoodItem("milk", 640, 410, { freshness: 85 }),
-        createFoodItem("vegetables", 900, 460, { freshness: 95 }),
-        createFoodItem("bread", 480, 600, { freshness: 80 }),
-        createFoodItem("apple", 810, 600, { freshness: 92 })
+        createFoodItem("meat", 360, 440),
+        createFoodItem("milk", 640, 410),
+        createFoodItem("vegetables", 900, 460),
+        createFoodItem("bread", 480, 600),
+        createFoodItem("apple", 810, 600)
       );
     }
   }
@@ -448,9 +448,17 @@
   }
 
   function getFreshnessColor(freshness) {
-    if (freshness >= 60) return "#7ec850";
-    if (freshness >= 30) return "#d9a243";
-    return "#d44c44";
+    if (freshness > 70) return "#7ec850"; // Fresh
+    if (freshness > 40) return "#e3b23c"; // Warning (<=70%)
+    if (freshness > 0) return "#d96b38";  // Critical / visibly decaying (<=40%)
+    return "#b83b3b";                     // Spoiled (0%)
+  }
+
+  function getConditionLabel(item) {
+    if (item.spoiled || item.freshness <= 0) return "SPOILED";
+    if (item.freshness <= 40) return "DECAYING";
+    if (item.freshness <= 70) return "WARNING";
+    return "FRESH";
   }
 
   function interactWithNearestFood() {
@@ -458,11 +466,17 @@
       return;
     }
     const item = activeInteraction;
-    const status = item.spoiled
-      ? "SPOILED"
-      : `${Math.ceil(item.freshness)}% fresh`;
+    if (item.spoiled || item.freshness <= 0) {
+      interactionToast = {
+        text: `${item.name} is SPOILED — Cannot consume!`,
+        timer: 2.6,
+      };
+      return;
+    }
+
+    const condition = getConditionLabel(item);
     interactionToast = {
-      text: `${item.name} — ${status}`,
+      text: `${item.name} — ${Math.ceil(item.freshness)}% (${condition})`,
       timer: 2.4,
     };
   }
@@ -1023,26 +1037,38 @@
 
     ctx.globalAlpha = 1;
 
-    // Mold spots when freshness drops below 40%
-    if (freshness < 40) {
-      ctx.fillStyle = "rgba(116, 138, 69, 0.85)";
+    // Mold spots & visual decay appearance when freshness is <= 40%
+    if (freshness <= 40) {
+      ctx.fillStyle = spoiled ? "rgba(86, 102, 52, 0.9)" : "rgba(116, 138, 69, 0.85)";
       ctx.beginPath();
-      ctx.arc(-6, -1, 2.5, 0, Math.PI * 2);
-      ctx.arc(7, 4, 3, 0, Math.PI * 2);
+      ctx.arc(-6, -1, 2.8, 0, Math.PI * 2);
+      ctx.arc(7, 4, 3.2, 0, Math.PI * 2);
+      ctx.arc(1, -6, 2.2, 0, Math.PI * 2);
       ctx.fill();
+
+      // Subtle rising odor wisps
+      const wispOffset = (state.elapsedTime * 18 + item.id * 7) % 16;
+      ctx.strokeStyle = spoiled ? "rgba(128, 152, 74, 0.65)" : "rgba(170, 184, 96, 0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-7, -14 - wispOffset * 0.6);
+      ctx.quadraticCurveTo(-11, -20 - wispOffset * 0.6, -6, -24 - wispOffset * 0.6);
+      ctx.moveTo(7, -12 - wispOffset * 0.5);
+      ctx.quadraticCurveTo(11, -18 - wispOffset * 0.5, 6, -22 - wispOffset * 0.5);
+      ctx.stroke();
     }
 
     // Freshness indicator bar above the food
-    const barW = 48;
-    const barH = 7;
+    const barW = 54;
+    const barH = 8;
     const barX = -barW / 2;
     const barY = -36;
     const pct = Math.max(0, Math.min(1, freshness / item.maxFreshness));
     const barColor = getFreshnessColor(freshness);
 
-    ctx.fillStyle = "rgba(10, 14, 10, 0.88)";
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
-    ctx.lineWidth = 1;
+    ctx.fillStyle = "rgba(10, 14, 10, 0.9)";
+    ctx.strokeStyle = freshness <= 70 && !spoiled ? barColor : "rgba(255, 255, 255, 0.25)";
+    ctx.lineWidth = freshness <= 70 && !spoiled ? 1.5 : 1;
     ctx.beginPath();
     ctx.roundRect(barX, barY, barW, barH, 3);
     ctx.fill();
@@ -1055,24 +1081,41 @@
       ctx.fill();
     }
 
+    // Warning badge when freshness is <= 70% (and not yet spoiled)
+    if (freshness <= 70 && !spoiled) {
+      const pulse = 0.72 + Math.sin(state.elapsedTime * 7 + item.id) * 0.28;
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = barColor;
+      ctx.beginPath();
+      ctx.arc(barX + barW + 8, barY + barH / 2, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.textAlign = "center";
+      ctx.font = "800 9px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "#141008";
+      ctx.fillText("!", barX + barW + 8, barY + barH / 2 + 3);
+      ctx.restore();
+    }
+
     // Numeric freshness label
     ctx.textAlign = "center";
     ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillStyle = spoiled ? "#e06c65" : "#e6ede0";
-    ctx.fillText(spoiled ? "SPOILED" : `${Math.ceil(freshness)}%`, 0, barY - 4);
+    ctx.fillStyle = spoiled ? "#e06c65" : barColor;
+    ctx.fillText(spoiled ? "0% SPOILED" : `${Math.ceil(freshness)}%`, 0, barY - 4);
 
     // Interaction prompt when player is nearby
     if (hovered) {
+      const promptW = spoiled ? 104 : 84;
       ctx.fillStyle = "rgba(12, 18, 12, 0.92)";
-      ctx.strokeStyle = "#8fb359";
+      ctx.strokeStyle = spoiled ? "#c94c44" : "#8fb359";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(-42, barY - 34, 84, 20, 4);
+      ctx.roundRect(-promptW / 2, barY - 34, promptW, 20, 4);
       ctx.fill();
       ctx.stroke();
       ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillStyle = "#e8f0df";
-      ctx.fillText("[E] INSPECT", 0, barY - 21);
+      ctx.fillStyle = spoiled ? "#f2a7a2" : "#e8f0df";
+      ctx.fillText(spoiled ? "CANNOT CONSUME" : "[E] INSPECT", 0, barY - 21);
     }
 
     ctx.restore();
