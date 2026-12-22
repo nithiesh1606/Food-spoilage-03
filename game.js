@@ -487,6 +487,13 @@
     pauseModal: document.getElementById("pause-modal"),
     btnResume: document.getElementById("btn-resume"),
     hudObjectives: document.getElementById("hud-objectives"),
+    hudObjectivesL2: document.getElementById("hud-objectives-l2"),
+    objL2A: document.getElementById("obj-l2-a"),
+    objL2ACheck: document.getElementById("obj-l2-a-check"),
+    objL2AProgress: document.getElementById("obj-l2-a-progress"),
+    objL2B: document.getElementById("obj-l2-b"),
+    objL2BCheck: document.getElementById("obj-l2-b-check"),
+    objL2BProgress: document.getElementById("obj-l2-b-progress"),
     objStep1: document.getElementById("obj-step-1"),
     objStep1Check: document.getElementById("obj-step-1-check"),
     objStep1Progress: document.getElementById("obj-step-1-progress"),
@@ -949,7 +956,11 @@
     }
     const isLevel1 = state.currentLevelId === 1;
     ui.hudObjectives.style.display = isLevel1 ? "block" : "none";
+    if (ui.hudObjectivesL2) {
+      ui.hudObjectivesL2.style.display = isLevel1 ? "none" : "block";
+    }
     if (!isLevel1) {
+      updateLevel2Objectives();
       return;
     }
 
@@ -989,6 +1000,42 @@
 
     if (objectives.step1Done && objectives.step2Done && !state.levelCompleted) {
       completeLevel(1, storedCount);
+    }
+  }
+
+  function updateLevel2Objectives() {
+    const hungerPct = Math.round(player.hunger);
+    const objAOk = hungerPct > 50;
+
+    const storedFresh = storageUnits
+      .flatMap((u) => u.items)
+      .filter((item) => !item.spoiled && item.freshness > 0).length;
+    const objBOk = storedFresh >= 5;
+
+    if (ui.objL2A) {
+      ui.objL2A.classList.toggle("done", objAOk);
+      ui.objL2A.classList.toggle("active", objAOk);
+      ui.objL2A.classList.toggle("warn", !objAOk);
+    }
+    if (ui.objL2ACheck) ui.objL2ACheck.textContent = objAOk ? "✓" : "!";
+    if (ui.objL2AProgress) {
+      ui.objL2AProgress.textContent = objAOk ? `${hungerPct}% SAFE` : `${hungerPct}% LOW`;
+    }
+
+    if (ui.objL2B) {
+      ui.objL2B.classList.toggle("done", objBOk);
+      ui.objL2B.classList.toggle("active", !objBOk);
+      ui.objL2B.classList.toggle("warn", false);
+    }
+    if (ui.objL2BCheck) ui.objL2BCheck.textContent = objBOk ? "✓" : "○";
+    if (ui.objL2BProgress) {
+      ui.objL2BProgress.textContent = objBOk ? "DONE" : `${storedFresh}/5`;
+    }
+
+    // Complete Level 2 only when BOTH simultaneous objectives are met
+    if (objAOk && objBOk && !state.levelCompleted) {
+      state.score += 200;
+      completeLevel(2, storedFresh);
     }
   }
 

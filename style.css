@@ -603,6 +603,13 @@ body {
   text-decoration: line-through;
 }
 
+.objective-row.warn {
+  color: #f2a7a2;
+  background: rgba(160, 42, 36, 0.22);
+  border-color: rgba(224, 82, 74, 0.8);
+  animation: hud-critical-pulse 0.9s ease-in-out infinite;
+}
+
 .objective-check {
   font-weight: 800;
   width: 14px;
