@@ -640,6 +640,8 @@
     completeDesc: document.getElementById("complete-desc"),
     completeScore: document.getElementById("complete-score"),
     completeStored: document.getElementById("complete-stored"),
+    completeTime: document.getElementById("complete-time"),
+    completeObjectives: document.getElementById("complete-objectives"),
     btnNextLevel: document.getElementById("btn-next-level"),
     btnCompleteMenu: document.getElementById("btn-complete-menu"),
     gameOverModal: document.getElementById("game-over-modal"),
@@ -1284,6 +1286,14 @@
     if (ui.completeDesc) {
       ui.completeDesc.textContent = `Time bonus: +${timeBonus} pts (${formatTime(state.remainingTime)} remaining)`;
     }
+    const maxTime = levelId === 1 ? 150 : 105;
+    if (ui.completeTime) ui.completeTime.textContent = formatTime(maxTime - state.remainingTime);
+    if (ui.completeObjectives) {
+      ui.completeObjectives.textContent =
+        levelId === 1
+          ? "✓ Step 1: Hunger restored  •  ✓ Step 2: 3 items stored"
+          : "✓ Obj A: Hunger > 50%  •  ✓ Obj B: 5 fresh items stored";
+    }
     if (ui.completeScore) ui.completeScore.textContent = String(state.score);
     if (ui.completeStored) ui.completeStored.textContent = String(storedCount);
     if (ui.levelCompleteModal) {
@@ -1842,6 +1852,30 @@
       if (player.health <= 0) {
         updateHud();
         triggerGameOver("SURVIVOR DOWN", "Your health reached zero. Try again!");
+        return;
+      }
+
+      // Lose if required food storage objective becomes impossible
+      const freshRemaining = [
+        ...foodItems.filter((f) => !f.collected),
+        ...player.inventory,
+        ...storageUnits.flatMap((u) => u.items),
+      ].filter((f) => !f.spoiled && f.freshness > 0).length;
+
+      if (state.currentLevelId === 1 && !objectives.step2Done && freshRemaining < 3) {
+        updateHud();
+        triggerGameOver(
+          "OBJECTIVE IMPOSSIBLE",
+          "Too much food spoiled to store 3 fresh items."
+        );
+        return;
+      }
+      if (state.currentLevelId === 2 && freshRemaining < 5) {
+        updateHud();
+        triggerGameOver(
+          "OBJECTIVE IMPOSSIBLE",
+          "Too much food spoiled to store 5 fresh items."
+        );
         return;
       }
 
