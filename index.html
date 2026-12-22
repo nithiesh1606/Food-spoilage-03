@@ -83,29 +83,85 @@
         </div>
       </section>
 
-      <!-- Active Level Placeholder Overlay -->
+      <!-- Active Level HUD -->
       <section id="level-screen" class="overlay-screen level-screen" aria-label="Active Level" hidden>
         <div class="level-hud">
-          <div class="level-hud-info">
-            <span id="hud-level-code" class="hud-code">LVL 01</span>
-            <span id="hud-level-name" class="hud-name">Pantry</span>
-          </div>
-
-          <div class="hud-hunger" aria-label="Hunger Meter">
-            <span class="hud-hunger-label">HUNGER</span>
-            <div class="hud-hunger-track">
-              <div id="hud-hunger-fill" class="hud-hunger-fill" style="width: 60%;"></div>
+          <div class="hud-group hud-left">
+            <div class="level-hud-info">
+              <span id="hud-level-code" class="hud-code">LVL 01</span>
+              <span id="hud-level-name" class="hud-name">Pantry</span>
             </div>
-            <span id="hud-hunger-value" class="hud-hunger-value">60%</span>
+
+            <div id="hud-health-wrap" class="hud-meter" aria-label="Health Meter">
+              <span class="hud-meter-label">HP</span>
+              <div class="hud-meter-track">
+                <div id="hud-health-fill" class="hud-meter-fill health" style="width: 100%;"></div>
+              </div>
+              <span id="hud-health-value" class="hud-meter-value">100%</span>
+            </div>
+
+            <div id="hud-hunger-wrap" class="hud-meter" aria-label="Hunger Meter">
+              <span class="hud-meter-label">HUNGER</span>
+              <div class="hud-meter-track">
+                <div id="hud-hunger-fill" class="hud-meter-fill hunger" style="width: 60%;"></div>
+              </div>
+              <span id="hud-hunger-value" class="hud-meter-value">60%</span>
+            </div>
           </div>
 
-          <button id="btn-back-to-menu" class="menu-btn menu-btn-small" type="button">
-            MAIN MENU
-          </button>
+          <div class="hud-group hud-center">
+            <div class="hud-stat" title="Average Freshness">
+              <span class="hud-stat-label">FRESH</span>
+              <span id="hud-freshness-value" class="hud-stat-value fresh">100%</span>
+            </div>
+            <div class="hud-stat" title="Food on Floor">
+              <span class="hud-stat-label">FOOD</span>
+              <span id="hud-inventory-value" class="hud-stat-value">0</span>
+            </div>
+            <div class="hud-stat" title="Stored Food">
+              <span class="hud-stat-label">STORED</span>
+              <span id="hud-stored-value" class="hud-stat-value">0</span>
+            </div>
+            <div class="hud-stat" title="Spoiled Food">
+              <span class="hud-stat-label">SPOILED</span>
+              <span id="hud-spoiled-value" class="hud-stat-value spoiled">0</span>
+            </div>
+          </div>
+
+          <div class="hud-group hud-right">
+            <div class="hud-stat">
+              <span class="hud-stat-label">SCORE</span>
+              <span id="hud-score-value" class="hud-stat-value score">0</span>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-stat-label">TIME</span>
+              <span id="hud-time-value" class="hud-stat-value">02:00</span>
+            </div>
+            <button id="btn-pause" class="menu-btn menu-btn-small" type="button">
+              PAUSE
+            </button>
+          </div>
         </div>
         <div class="level-placeholder-banner">
           <h2 id="level-banner-title">LEVEL 1 STARTED</h2>
           <p id="level-banner-desc">Gameplay will be implemented in the next step.</p>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section id="pause-modal" class="overlay-screen storage-overlay" aria-label="Paused" hidden>
+        <div class="modal-panel pause-panel">
+          <div class="game-code">PAUSED</div>
+          <h2 class="modal-title">GAME PAUSED</h2>
+          <p class="modal-intro">Food spoilage and timers are paused.</p>
+          <div class="pause-actions">
+            <button id="btn-resume" class="menu-btn menu-btn-primary" type="button">
+              RESUME
+            </button>
+            <button id="btn-back-to-menu" class="menu-btn menu-btn-secondary" type="button">
+              MAIN MENU
+            </button>
+          </div>
         </div>
       </section>
 

@@ -47,8 +47,11 @@
   const state = {
     initialized: false,
     running: false,
+    paused: false,
     screen: "menu", // "menu" | "instructions" | "level"
     currentLevelId: 1,
+    score: 0,
+    remainingTime: 120,
     elapsedTime: 0,
     lastTimestamp: 0,
   };
@@ -75,6 +78,8 @@
     facing: 1, // 1 = right, -1 = left
     isMoving: false,
     walkCycle: 0,
+    health: 100,
+    maxHealth: 100,
     hunger: 60,
     maxHunger: 100,
     consumeAnimTimer: 0,
@@ -103,6 +108,7 @@
       this.facing = 1;
       this.isMoving = false;
       this.walkCycle = 0;
+      this.health = 100;
       this.hunger = 60;
       this.consumeAnimTimer = 0;
     },
@@ -329,8 +335,21 @@
     btnBackToMenu: document.getElementById("btn-back-to-menu"),
     hudLevelCode: document.getElementById("hud-level-code"),
     hudLevelName: document.getElementById("hud-level-name"),
+    hudHealthWrap: document.getElementById("hud-health-wrap"),
+    hudHealthFill: document.getElementById("hud-health-fill"),
+    hudHealthValue: document.getElementById("hud-health-value"),
+    hudHungerWrap: document.getElementById("hud-hunger-wrap"),
     hudHungerFill: document.getElementById("hud-hunger-fill"),
     hudHungerValue: document.getElementById("hud-hunger-value"),
+    hudFreshnessValue: document.getElementById("hud-freshness-value"),
+    hudInventoryValue: document.getElementById("hud-inventory-value"),
+    hudStoredValue: document.getElementById("hud-stored-value"),
+    hudSpoiledValue: document.getElementById("hud-spoiled-value"),
+    hudScoreValue: document.getElementById("hud-score-value"),
+    hudTimeValue: document.getElementById("hud-time-value"),
+    btnPause: document.getElementById("btn-pause"),
+    pauseModal: document.getElementById("pause-modal"),
+    btnResume: document.getElementById("btn-resume"),
     storageModal: document.getElementById("storage-modal"),
     storageTypeBadge: document.getElementById("storage-type-badge"),
     storageTitle: document.getElementById("storage-title"),
@@ -398,12 +417,15 @@
     }
 
     state.currentLevelId = level.id;
+    state.score = 0;
+    state.remainingTime = level.id === 1 ? 120 : 150;
+    setPaused(false);
     player.reset();
     consumeEffects = [];
     closeStorageModal();
     spawnLevelFood(level.id);
     spawnLevelStorage(level.id);
-    updateHungerHud();
+    updateHud();
     if (ui.hudLevelCode) {
       ui.hudLevelCode.textContent = level.code;
     }
@@ -438,9 +460,20 @@
     }
     if (ui.btnBackToMenu) {
       ui.btnBackToMenu.addEventListener("click", () => {
+        setPaused(false);
         closeStorageModal();
         showScreen("menu");
       });
+    }
+    if (ui.btnPause) {
+      ui.btnPause.addEventListener("click", () => {
+        if (state.screen === "level") {
+          setPaused(!state.paused);
+        }
+      });
+    }
+    if (ui.btnResume) {
+      ui.btnResume.addEventListener("click", () => setPaused(false));
     }
     if (ui.btnCloseStorage) {
       ui.btnCloseStorage.addEventListener("click", closeStorageModal);
@@ -452,6 +485,10 @@
           closeStorageModal();
           return;
         }
+        if (state.screen === "level") {
+          setPaused(!state.paused);
+          return;
+        }
         if (state.screen !== "menu") {
           showScreen("menu");
           return;
@@ -459,6 +496,13 @@
       }
 
       const key = event.key.toLowerCase();
+      if (key === "p" && state.screen === "level" && !event.repeat && !openStorage) {
+        setPaused(!state.paused);
+        return;
+      }
+      if (state.paused) {
+        return;
+      }
       if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
         if (state.screen === "level") {
           event.preventDefault();
@@ -589,15 +633,82 @@
     return "FRESH";
   }
 
-  function updateHungerHud() {
-    if (!ui.hudHungerFill || !ui.hudHungerValue) {
-      return;
+  function setPaused(paused) {
+    state.paused = paused;
+    if (paused) {
+      keys.left = false;
+      keys.right = false;
+      keys.up = false;
+      keys.down = false;
     }
-    const pct = Math.max(0, Math.min(100, Math.round(player.hunger)));
-    ui.hudHungerFill.style.width = `${pct}%`;
-    ui.hudHungerValue.textContent = `${pct}%`;
-    ui.hudHungerFill.classList.toggle("warning", pct <= 50 && pct > 25);
-    ui.hudHungerFill.classList.toggle("critical", pct <= 25);
+    if (ui.pauseModal) {
+      ui.pauseModal.hidden = !paused;
+      ui.pauseModal.classList.toggle("active", paused);
+    }
+    if (ui.btnPause) {
+      ui.btnPause.textContent = paused ? "RESUME" : "PAUSE";
+    }
+  }
+
+  function formatTime(seconds) {
+    const safe = Math.max(0, Math.ceil(seconds));
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
+  function updateHud() {
+    // Health meter
+    if (ui.hudHealthFill && ui.hudHealthValue) {
+      const hp = Math.max(0, Math.min(100, Math.round(player.health)));
+      ui.hudHealthFill.style.width = `${hp}%`;
+      ui.hudHealthValue.textContent = `${hp}%`;
+      ui.hudHealthFill.classList.toggle("warning", hp <= 50 && hp > 25);
+      ui.hudHealthFill.classList.toggle("critical", hp <= 25);
+      if (ui.hudHealthWrap) {
+        ui.hudHealthWrap.classList.toggle("critical-pulse", hp <= 25);
+      }
+    }
+
+    // Hunger meter
+    if (ui.hudHungerFill && ui.hudHungerValue) {
+      const pct = Math.max(0, Math.min(100, Math.round(player.hunger)));
+      ui.hudHungerFill.style.width = `${pct}%`;
+      ui.hudHungerValue.textContent = `${pct}%`;
+      ui.hudHungerFill.classList.toggle("warning", pct <= 50 && pct > 25);
+      ui.hudHungerFill.classList.toggle("critical", pct <= 25);
+      if (ui.hudHungerWrap) {
+        ui.hudHungerWrap.classList.toggle("critical-pulse", pct <= 25);
+      }
+    }
+
+    // Food counts & freshness
+    const floorItems = foodItems.filter((f) => !f.collected);
+    const storedItems = storageUnits.flatMap((u) => u.items);
+    const allRemaining = [...floorItems, ...storedItems];
+    const spoiledCount = allRemaining.filter((f) => f.spoiled || f.freshness <= 0).length;
+    const avgFreshness =
+      allRemaining.length > 0
+        ? Math.round(
+            allRemaining.reduce((sum, f) => sum + f.freshness, 0) / allRemaining.length
+          )
+        : 0;
+
+    if (ui.hudFreshnessValue) {
+      ui.hudFreshnessValue.textContent = `${avgFreshness}%`;
+      ui.hudFreshnessValue.classList.toggle("fresh", avgFreshness > 70);
+      ui.hudFreshnessValue.classList.toggle("warning", avgFreshness <= 70 && avgFreshness > 40);
+      ui.hudFreshnessValue.classList.toggle("spoiled", avgFreshness <= 40);
+    }
+    if (ui.hudInventoryValue) ui.hudInventoryValue.textContent = String(floorItems.length);
+    if (ui.hudStoredValue) ui.hudStoredValue.textContent = String(storedItems.length);
+    if (ui.hudSpoiledValue) ui.hudSpoiledValue.textContent = String(spoiledCount);
+    if (ui.hudScoreValue) ui.hudScoreValue.textContent = String(state.score);
+    if (ui.hudTimeValue) ui.hudTimeValue.textContent = formatTime(state.remainingTime);
+  }
+
+  function updateHungerHud() {
+    updateHud();
   }
 
   function spawnConsumeEffect(x, y, text, color) {
@@ -642,9 +753,10 @@
     player.consumeAnimTimer = 0.35;
     item.collected = true;
     activeInteraction = null;
+    state.score += Math.round(gain * (0.5 + item.freshness / 100));
 
     spawnConsumeEffect(item.x, item.y, `+${gain} HUNGER`, item.color || "#8fb359");
-    updateHungerHud();
+    updateHud();
 
     interactionToast = {
       text: `Consumed ${item.name} (+${gain} Hunger)`,
@@ -916,11 +1028,18 @@
       }
     });
 
-    if (state.screen === "level") {
+    if (state.screen === "level" && !state.paused) {
+      state.remainingTime = Math.max(0, state.remainingTime - dt);
+      player.hunger = Math.max(0, player.hunger - 1.2 * dt);
+      if (player.hunger <= 0) {
+        player.health = Math.max(0, player.health - 3.0 * dt);
+      }
+
       if (!openStorage) {
         updatePlayer(dt);
       }
       updateFood(dt);
+      updateHud();
     }
   }
 
