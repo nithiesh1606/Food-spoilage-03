@@ -95,6 +95,8 @@
     hunger: 60,
     maxHunger: 100,
     consumeAnimTimer: 0,
+    inventory: [],
+    maxInventory: 4,
     // Collision hitbox relative to player center-bottom (x, y)
     hitbox: {
       offsetX: -18,
@@ -123,6 +125,7 @@
       this.health = 100;
       this.hunger = 60;
       this.consumeAnimTimer = 0;
+      this.inventory = [];
     },
   };
 
@@ -534,6 +537,8 @@
     hudHungerValue: document.getElementById("hud-hunger-value"),
     hudFreshnessValue: document.getElementById("hud-freshness-value"),
     hudInventoryValue: document.getElementById("hud-inventory-value"),
+    hudInvCap: document.getElementById("hud-inv-cap"),
+    hudInvSlots: document.getElementById("hud-inv-slots"),
     hudStoredValue: document.getElementById("hud-stored-value"),
     hudSpoiledValue: document.getElementById("hud-spoiled-value"),
     hudScoreValue: document.getElementById("hud-score-value"),
@@ -756,6 +761,18 @@
           openStorageModal(activeStorageTarget);
         } else {
           interactWithNearestFood();
+        }
+        return;
+      }
+
+      if (key === "f" && state.screen === "level" && !event.repeat && !openStorage) {
+        pickupNearestFood();
+        return;
+      }
+
+      if (key === "q" && state.screen === "level" && !event.repeat && !openStorage) {
+        if (player.inventory.length > 0) {
+          dropFoodFromInventory(player.inventory[player.inventory.length - 1].id);
         }
         return;
       }
@@ -996,12 +1013,13 @@
       ui.hudFreshnessValue.classList.toggle("warning", avgFreshness <= 70 && avgFreshness > 40);
       ui.hudFreshnessValue.classList.toggle("spoiled", avgFreshness <= 40);
     }
-    if (ui.hudInventoryValue) ui.hudInventoryValue.textContent = String(floorItems.length);
+    if (ui.hudInventoryValue) ui.hudInventoryValue.textContent = String(player.inventory.length);
     if (ui.hudStoredValue) ui.hudStoredValue.textContent = String(storedItems.length);
     if (ui.hudSpoiledValue) ui.hudSpoiledValue.textContent = String(spoiledCount);
     if (ui.hudScoreValue) ui.hudScoreValue.textContent = String(state.score);
     if (ui.hudTimeValue) ui.hudTimeValue.textContent = formatTime(state.remainingTime);
 
+    renderInventoryHud();
     updateObjectives(storedItems.length);
   }
 
@@ -1156,6 +1174,88 @@
     });
   }
 
+  function pickupNearestFood() {
+    if (!activeInteraction) {
+      return;
+    }
+    if (player.inventory.length >= player.maxInventory) {
+      interactionToast = {
+        text: `Inventory FULL (${player.inventory.length}/${player.maxInventory})!`,
+        timer: 2.0,
+      };
+      return;
+    }
+    const item = activeInteraction;
+    // Prevent duplicate entries
+    if (player.inventory.some((i) => i.id === item.id)) {
+      return;
+    }
+    item.collected = true;
+    player.inventory.push(item);
+    activeInteraction = null;
+    spawnConsumeEffect(item.x, item.y, `PICKED UP`, "#8fb359");
+    interactionToast = {
+      text: `Picked up ${item.name} (${Math.ceil(item.freshness)}% fresh)`,
+      timer: 2.0,
+    };
+    updateHud();
+  }
+
+  function dropFoodFromInventory(itemId) {
+    const idx = player.inventory.findIndex((i) => i.id === itemId);
+    if (idx === -1) {
+      return;
+    }
+    const [item] = player.inventory.splice(idx, 1);
+    item.x = player.x + player.facing * 42;
+    item.y = player.y - 6;
+    ensureFoodClearOfObstacles(item);
+    item.collected = false;
+    spawnConsumeEffect(item.x, item.y, `DROPPED`, "#d9c273");
+    interactionToast = {
+      text: `Dropped ${item.name} (${Math.ceil(item.freshness)}% fresh)`,
+      timer: 2.0,
+    };
+    updateHud();
+    if (openStorage) {
+      renderStorageModal();
+    }
+  }
+
+  function renderInventoryHud() {
+    if (!ui.hudInvCap || !ui.hudInvSlots) {
+      return;
+    }
+    ui.hudInvCap.textContent = `INV ${player.inventory.length}/${player.maxInventory}`;
+    ui.hudInvSlots.innerHTML = "";
+
+    for (let i = 0; i < player.maxInventory; i += 1) {
+      const item = player.inventory[i];
+      const slot = document.createElement("div");
+      if (!item) {
+        slot.className = "inv-slot empty";
+        slot.textContent = "EMPTY";
+      } else {
+        slot.className = "inv-slot";
+        const name = document.createElement("span");
+        name.textContent = item.name.replace("Fresh ", "");
+        const fresh = document.createElement("span");
+        fresh.className = "inv-slot-fresh";
+        fresh.style.color = getFreshnessColor(item.freshness);
+        fresh.textContent = item.spoiled ? "0%" : `${Math.ceil(item.freshness)}%`;
+        const dropBtn = document.createElement("button");
+        dropBtn.type = "button";
+        dropBtn.className = "inv-drop-btn";
+        dropBtn.textContent = "Drop";
+        dropBtn.addEventListener("click", () => dropFoodFromInventory(item.id));
+        slot.appendChild(name);
+        slot.appendChild(fresh);
+        slot.appendChild(dropBtn);
+      }
+      ui.hudInvSlots.appendChild(slot);
+    }
+  }
+
   function interactWithNearestFood() {
     if (!activeInteraction) {
       return;
@@ -1215,9 +1315,19 @@
       interactionToast = { text: `${openStorage.name} is FULL!`, timer: 2.0 };
       return;
     }
-    const item = foodItems.find((f) => f.id === itemId && !f.collected);
+    const item =
+      player.inventory.find((f) => f.id === itemId) ||
+      foodItems.find((f) => f.id === itemId && !f.collected);
     if (!item) {
       return;
+    }
+    // Prevent duplicate entries in storage
+    if (openStorage.items.some((s) => s.id === item.id)) {
+      return;
+    }
+    const invIdx = player.inventory.findIndex((f) => f.id === item.id);
+    if (invIdx !== -1) {
+      player.inventory.splice(invIdx, 1);
     }
     item.collected = true;
     openStorage.items.push(item);
@@ -1226,6 +1336,7 @@
       timer: 2.0,
     };
     renderStorageModal();
+    updateHud();
   }
 
   function retrieveFoodFromStorage(itemId) {
@@ -1378,6 +1489,18 @@
       nearest.hovered = true;
     }
     activeInteraction = nearest;
+
+    // Update player inventory items independently (normal spoilage rate)
+    player.inventory.forEach((item) => {
+      if (!item.spoiled) {
+        item.spoilTimer += dt;
+        item.freshness = Math.max(0, item.freshness - item.spoilRate * dt);
+        if (item.freshness <= 0) {
+          item.freshness = 0;
+          item.spoiled = true;
+        }
+      }
+    });
 
     // Update storage units: reduced spoilage for stored food & player proximity
     let nearestStorage = null;
@@ -2130,9 +2253,9 @@
     // Interaction prompt when player is nearby
     if (hovered) {
       const promptText = spoiled
-        ? "CANNOT CONSUME"
-        : `[E] CONSUME (+${item.hungerRestore})`;
-      const promptW = spoiled ? 108 : 114;
+        ? "SPOILED • [F] PICK UP"
+        : `[E] EAT (+${item.hungerRestore}) • [F] TAKE`;
+      const promptW = spoiled ? 128 : 138;
       ctx.fillStyle = "rgba(12, 18, 12, 0.92)";
       ctx.strokeStyle = spoiled ? "#c94c44" : "#8fb359";
       ctx.lineWidth = 1.5;
