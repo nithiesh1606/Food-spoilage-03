@@ -419,6 +419,50 @@ body {
   color: #edf2e6;
 }
 
+.hud-hunger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hud-hunger-label {
+  font-size: clamp(0.68rem, 0.95vw, 0.82rem);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #aab7a1;
+}
+
+.hud-hunger-track {
+  width: clamp(110px, 16vw, 180px);
+  height: 12px;
+  background: rgba(8, 12, 8, 0.9);
+  border: 1px solid rgba(143, 179, 89, 0.45);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.hud-hunger-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #7ec850 0%, #9ad662 100%);
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+
+.hud-hunger-fill.warning {
+  background: linear-gradient(90deg, #d99b38 0%, #e6b850 100%);
+}
+
+.hud-hunger-fill.critical {
+  background: linear-gradient(90deg, #c9453e 0%, #e06155 100%);
+}
+
+.hud-hunger-value {
+  min-width: 38px;
+  font-size: clamp(0.78rem, 1.05vw, 0.95rem);
+  font-weight: 700;
+  color: #edf2e6;
+  text-align: right;
+}
+
 .level-placeholder-banner {
   margin: auto;
   padding: 24px 36px;

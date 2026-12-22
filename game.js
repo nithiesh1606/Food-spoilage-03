@@ -75,6 +75,9 @@
     facing: 1, // 1 = right, -1 = left
     isMoving: false,
     walkCycle: 0,
+    hunger: 60,
+    maxHunger: 100,
+    consumeAnimTimer: 0,
     // Collision hitbox relative to player center-bottom (x, y)
     hitbox: {
       offsetX: -18,
@@ -100,6 +103,8 @@
       this.facing = 1;
       this.isMoving = false;
       this.walkCycle = 0;
+      this.hunger = 60;
+      this.consumeAnimTimer = 0;
     },
   };
 
@@ -117,6 +122,7 @@
       name: "Fresh Apple",
       spoilRate: 2.0, // freshness points lost per second
       baseFreshness: 100,
+      hungerRestore: 15,
       radius: 20,
       color: "#c9433b",
     },
@@ -125,6 +131,7 @@
       name: "Bread",
       spoilRate: 1.6,
       baseFreshness: 100,
+      hungerRestore: 28,
       radius: 24,
       color: "#c8964e",
     },
@@ -133,6 +140,7 @@
       name: "Meat",
       spoilRate: 3.4,
       baseFreshness: 100,
+      hungerRestore: 35,
       radius: 24,
       color: "#b0484f",
     },
@@ -141,6 +149,7 @@
       name: "Milk",
       spoilRate: 2.8,
       baseFreshness: 100,
+      hungerRestore: 18,
       radius: 22,
       color: "#dfe6e8",
     },
@@ -149,6 +158,7 @@
       name: "Vegetables",
       spoilRate: 2.3,
       baseFreshness: 100,
+      hungerRestore: 22,
       radius: 24,
       color: "#5fa352",
     },
@@ -159,6 +169,7 @@
   let nextFoodId = 1;
   let activeInteraction = null;
   let interactionToast = { text: "", timer: 0 };
+  let consumeEffects = [];
 
   function createFoodItem(typeId, x, y, options = {}) {
     const def = FOOD_TYPES[typeId];
@@ -175,6 +186,8 @@
       x,
       y,
       radius: def.radius,
+      hungerRestore: def.hungerRestore,
+      color: def.color,
       freshness,
       maxFreshness: 100,
       spoilRate,
@@ -239,6 +252,8 @@
     btnBackToMenu: document.getElementById("btn-back-to-menu"),
     hudLevelCode: document.getElementById("hud-level-code"),
     hudLevelName: document.getElementById("hud-level-name"),
+    hudHungerFill: document.getElementById("hud-hunger-fill"),
+    hudHungerValue: document.getElementById("hud-hunger-value"),
     levelBannerTitle: document.getElementById("level-banner-title"),
     levelBannerDesc: document.getElementById("level-banner-desc"),
   };
@@ -299,7 +314,9 @@
 
     state.currentLevelId = level.id;
     player.reset();
+    consumeEffects = [];
     spawnLevelFood(level.id);
+    updateHungerHud();
     if (ui.hudLevelCode) {
       ui.hudLevelCode.textContent = level.code;
     }
@@ -461,6 +478,41 @@
     return "FRESH";
   }
 
+  function updateHungerHud() {
+    if (!ui.hudHungerFill || !ui.hudHungerValue) {
+      return;
+    }
+    const pct = Math.max(0, Math.min(100, Math.round(player.hunger)));
+    ui.hudHungerFill.style.width = `${pct}%`;
+    ui.hudHungerValue.textContent = `${pct}%`;
+    ui.hudHungerFill.classList.toggle("warning", pct <= 50 && pct > 25);
+    ui.hudHungerFill.classList.toggle("critical", pct <= 25);
+  }
+
+  function spawnConsumeEffect(x, y, text, color) {
+    const particles = Array.from({ length: 10 }, (_, i) => {
+      const angle = (Math.PI * 2 * i) / 10 + (Math.random() - 0.5) * 0.4;
+      const speed = 55 + Math.random() * 55;
+      return {
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 35,
+        radius: 3 + Math.random() * 2.5,
+        color,
+      };
+    });
+    consumeEffects.push({
+      x,
+      y: y - 24,
+      text,
+      color: "#a9e067",
+      timer: 1.0,
+      maxTimer: 1.0,
+      particles,
+    });
+  }
+
   function interactWithNearestFood() {
     if (!activeInteraction) {
       return;
@@ -474,9 +526,17 @@
       return;
     }
 
-    const condition = getConditionLabel(item);
+    const gain = item.hungerRestore;
+    player.hunger = Math.min(player.maxHunger, player.hunger + gain);
+    player.consumeAnimTimer = 0.35;
+    item.collected = true;
+    activeInteraction = null;
+
+    spawnConsumeEffect(item.x, item.y, `+${gain} HUNGER`, item.color || "#8fb359");
+    updateHungerHud();
+
     interactionToast = {
-      text: `${item.name} — ${Math.ceil(item.freshness)}% (${condition})`,
+      text: `Consumed ${item.name} (+${gain} Hunger)`,
       timer: 2.4,
     };
   }
@@ -516,6 +576,21 @@
     if (interactionToast.timer > 0) {
       interactionToast.timer = Math.max(0, interactionToast.timer - dt);
     }
+
+    if (player.consumeAnimTimer > 0) {
+      player.consumeAnimTimer = Math.max(0, player.consumeAnimTimer - dt);
+    }
+
+    consumeEffects.forEach((effect) => {
+      effect.timer -= dt;
+      effect.y -= 36 * dt;
+      effect.particles.forEach((p) => {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 180 * dt;
+      });
+    });
+    consumeEffects = consumeEffects.filter((effect) => effect.timer > 0);
   }
 
   function update(dt) {
@@ -1105,7 +1180,10 @@
 
     // Interaction prompt when player is nearby
     if (hovered) {
-      const promptW = spoiled ? 104 : 84;
+      const promptText = spoiled
+        ? "CANNOT CONSUME"
+        : `[E] CONSUME (+${item.hungerRestore})`;
+      const promptW = spoiled ? 108 : 114;
       ctx.fillStyle = "rgba(12, 18, 12, 0.92)";
       ctx.strokeStyle = spoiled ? "#c94c44" : "#8fb359";
       ctx.lineWidth = 1.5;
@@ -1115,7 +1193,7 @@
       ctx.stroke();
       ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
       ctx.fillStyle = spoiled ? "#f2a7a2" : "#e8f0df";
-      ctx.fillText(spoiled ? "CANNOT CONSUME" : "[E] INSPECT", 0, barY - 21);
+      ctx.fillText(promptText, 0, barY - 21);
     }
 
     ctx.restore();
@@ -1144,6 +1222,30 @@
     ctx.fillStyle = "#edf2e6";
     ctx.fillText(interactionToast.text, GAME_CONFIG.width / 2, y + 24);
     ctx.restore();
+  }
+
+  function drawConsumeEffects() {
+    consumeEffects.forEach((effect) => {
+      const alpha = Math.max(0, effect.timer / effect.maxTimer);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      effect.particles.forEach((p) => {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      ctx.textAlign = "center";
+      ctx.font = "800 14px 'Segoe UI', system-ui, sans-serif";
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.75)";
+      ctx.lineWidth = 3;
+      ctx.strokeText(effect.text, effect.x, effect.y);
+      ctx.fillStyle = effect.color;
+      ctx.fillText(effect.text, effect.x, effect.y);
+      ctx.restore();
+    });
   }
 
   function render() {
@@ -1175,6 +1277,7 @@
       drawables.sort((a, b) => a.sortY - b.sortY);
       drawables.forEach((d) => d.draw());
 
+      drawConsumeEffects();
       drawInteractionToast();
     }
   }
