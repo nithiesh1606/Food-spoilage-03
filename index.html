@@ -210,6 +210,35 @@
         </div>
       </section>
 
+      <!-- Game Over Modal -->
+      <section id="game-over-modal" class="overlay-screen storage-overlay" aria-label="Game Over" hidden>
+        <div class="modal-panel pause-panel">
+          <div class="game-code">FAILED</div>
+          <h2 id="gameover-title" class="modal-title">TIME EXPIRED</h2>
+          <p id="gameover-desc" class="modal-intro">
+            You ran out of time before securing the food supply.
+          </p>
+          <div class="complete-stats">
+            <div class="hud-stat">
+              <span class="hud-stat-label">FINAL SCORE</span>
+              <span id="gameover-score" class="hud-stat-value score">0</span>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-stat-label">SPOILED</span>
+              <span id="gameover-spoiled" class="hud-stat-value spoiled">0</span>
+            </div>
+          </div>
+          <div class="pause-actions">
+            <button id="btn-retry-level" class="menu-btn menu-btn-primary" type="button">
+              RETRY LEVEL
+            </button>
+            <button id="btn-gameover-menu" class="menu-btn menu-btn-secondary" type="button">
+              MAIN MENU
+            </button>
+          </div>
+        </div>
+      </section>
+
       <!-- Pause Overlay -->
       <section id="pause-modal" class="overlay-screen storage-overlay" aria-label="Paused" hidden>
         <div class="modal-panel pause-panel">

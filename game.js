@@ -49,6 +49,7 @@
     running: false,
     paused: false,
     levelCompleted: false,
+    gameOver: false,
     screen: "menu", // "menu" | "instructions" | "level"
     currentLevelId: 1,
     score: 0,
@@ -567,6 +568,13 @@
     completeStored: document.getElementById("complete-stored"),
     btnNextLevel: document.getElementById("btn-next-level"),
     btnCompleteMenu: document.getElementById("btn-complete-menu"),
+    gameOverModal: document.getElementById("game-over-modal"),
+    gameOverTitle: document.getElementById("gameover-title"),
+    gameOverDesc: document.getElementById("gameover-desc"),
+    gameOverScore: document.getElementById("gameover-score"),
+    gameOverSpoiled: document.getElementById("gameover-spoiled"),
+    btnRetryLevel: document.getElementById("btn-retry-level"),
+    btnGameOverMenu: document.getElementById("btn-gameover-menu"),
     storageModal: document.getElementById("storage-modal"),
     storageTypeBadge: document.getElementById("storage-type-badge"),
     storageTitle: document.getElementById("storage-title"),
@@ -635,8 +643,9 @@
 
     state.currentLevelId = level.id;
     state.levelCompleted = false;
+    state.gameOver = false;
     state.score = 0;
-    state.remainingTime = level.id === 1 ? 120 : 150;
+    state.remainingTime = level.id === 1 ? 150 : 105;
     objectives.reset();
     setPaused(false);
     player.reset();
@@ -652,6 +661,10 @@
     if (ui.levelCompleteModal) {
       ui.levelCompleteModal.hidden = true;
       ui.levelCompleteModal.classList.remove("active");
+    }
+    if (ui.gameOverModal) {
+      ui.gameOverModal.hidden = true;
+      ui.gameOverModal.classList.remove("active");
     }
     spawnLevelStorage(level.id);
     spawnLevelObstacles(level.id);
@@ -716,6 +729,18 @@
         if (ui.levelCompleteModal) {
           ui.levelCompleteModal.hidden = true;
           ui.levelCompleteModal.classList.remove("active");
+        }
+        showScreen("menu");
+      });
+    }
+    if (ui.btnRetryLevel) {
+      ui.btnRetryLevel.addEventListener("click", () => startLevel(state.currentLevelId));
+    }
+    if (ui.btnGameOverMenu) {
+      ui.btnGameOverMenu.addEventListener("click", () => {
+        if (ui.gameOverModal) {
+          ui.gameOverModal.hidden = true;
+          ui.gameOverModal.classList.remove("active");
         }
         showScreen("menu");
       });
@@ -1131,13 +1156,42 @@
     }
   }
 
+  function triggerGameOver(title, desc) {
+    if (state.gameOver || state.levelCompleted) {
+      return;
+    }
+    state.gameOver = true;
+    closeStorageModal();
+    setPaused(false);
+    const floorItems = foodItems.filter((f) => !f.collected);
+    const storedItems = storageUnits.flatMap((u) => u.items);
+    const spoiledCount = [...floorItems, ...player.inventory, ...storedItems].filter(
+      (f) => f.spoiled || f.freshness <= 0
+    ).length;
+
+    if (ui.gameOverTitle) ui.gameOverTitle.textContent = title;
+    if (ui.gameOverDesc) ui.gameOverDesc.textContent = desc;
+    if (ui.gameOverScore) ui.gameOverScore.textContent = String(state.score);
+    if (ui.gameOverSpoiled) ui.gameOverSpoiled.textContent = String(spoiledCount);
+    if (ui.gameOverModal) {
+      ui.gameOverModal.hidden = false;
+      ui.gameOverModal.classList.add("active");
+    }
+  }
+
   function completeLevel(levelId, storedCount) {
     state.levelCompleted = true;
     closeStorageModal();
+    // Reward completing objectives quickly
+    const timeBonus = Math.round(state.remainingTime * 2);
+    state.score += timeBonus;
     if (levelId === 1) {
       unlockLevel2();
     }
     if (ui.completeTitle) ui.completeTitle.textContent = `LEVEL ${levelId} COMPLETE`;
+    if (ui.completeDesc) {
+      ui.completeDesc.textContent = `Time bonus: +${timeBonus} pts (${formatTime(state.remainingTime)} remaining)`;
+    }
     if (ui.completeScore) ui.completeScore.textContent = String(state.score);
     if (ui.completeStored) ui.completeStored.textContent = String(storedCount);
     if (ui.levelCompleteModal) {
@@ -1331,10 +1385,22 @@
     }
     item.collected = true;
     openStorage.items.push(item);
-    interactionToast = {
-      text: `Stored ${item.name} in ${openStorage.name}`,
-      timer: 2.0,
-    };
+
+    // Award points for storing fresh food + bonus for high freshness
+    if (!item.spoiled && item.freshness > 0) {
+      const bonus = item.freshness >= 70 ? 15 : 0;
+      const pts = 25 + bonus;
+      state.score += pts;
+      interactionToast = {
+        text: `Stored ${item.name} (+${pts} pts${bonus ? " Fresh Bonus!" : ""})`,
+        timer: 2.2,
+      };
+    } else {
+      interactionToast = {
+        text: `Stored ${item.name} in ${openStorage.name}`,
+        timer: 2.0,
+      };
+    }
     renderStorageModal();
     updateHud();
   }
@@ -1474,6 +1540,8 @@
         if (item.freshness <= 0) {
           item.freshness = 0;
           item.spoiled = true;
+          state.score = Math.max(0, state.score - 20);
+          interactionToast = { text: `${item.name} spoiled! (-20 pts)`, timer: 2.2 };
         }
       }
 
@@ -1498,6 +1566,8 @@
         if (item.freshness <= 0) {
           item.freshness = 0;
           item.spoiled = true;
+          state.score = Math.max(0, state.score - 20);
+          interactionToast = { text: `${item.name} spoiled! (-20 pts)`, timer: 2.2 };
         }
       }
     });
@@ -1647,8 +1717,14 @@
       }
     });
 
-    if (state.screen === "level" && !state.paused && !state.levelCompleted) {
+    if (state.screen === "level" && !state.paused && !state.levelCompleted && !state.gameOver) {
       state.remainingTime = Math.max(0, state.remainingTime - dt);
+      if (state.remainingTime <= 0) {
+        updateHud();
+        triggerGameOver("TIME EXPIRED", "You ran out of time before securing the food supply.");
+        return;
+      }
+
       player.hunger = Math.max(0, player.hunger - 1.2 * dt);
       if (player.hunger <= 0) {
         player.health = Math.max(0, player.health - 3.0 * dt);
@@ -1661,6 +1737,12 @@
         if (dist < dz.radius) {
           player.health = Math.max(0, player.health - 10 * dt);
         }
+      }
+
+      if (player.health <= 0) {
+        updateHud();
+        triggerGameOver("SURVIVOR DOWN", "Your health reached zero. Try again!");
+        return;
       }
 
       if (!openStorage) {
