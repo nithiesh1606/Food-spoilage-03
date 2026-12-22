@@ -39,7 +39,7 @@
       id: 2,
       code: "LVL 02",
       name: "Level 2",
-      location: "Cold Vault",
+      location: "THE SPOILAGE CRISIS",
       unlocked: false,
     },
   ];
@@ -190,6 +190,8 @@
   let openStorage = null;
   let storageUnits = [];
   let levelObstacles = [];
+  let dangerZones = [];
+  let foodZones = [];
   let solidCache = []; // Precomputed AABB rectangles for fast collision checks
   let collisionFeedbackTimer = 0;
   let storageUiRefreshTimer = 0;
@@ -257,10 +259,30 @@
         { id: "wall-r", type: "wall", x: 820, y: 585, width: 110, height: 28, label: "" },
       ];
     } else {
+      // Level 2: THE SPOILAGE CRISIS — distinct dual-zone layout with tighter obstacles
       levelObstacles = [
-        { id: "table-v1", type: "table", x: 460, y: 430, width: 120, height: 48, label: "COUNTER" },
-        { id: "table-v2", type: "table", x: 700, y: 540, width: 120, height: 48, label: "COUNTER" },
+        // Central dividing wall with top & bottom passages
+        { id: "wall-mid-t", type: "wall", x: 622, y: 315, width: 36, height: 115, label: "" },
+        { id: "wall-mid-b", type: "wall", x: 622, y: 530, width: 36, height: 120, label: "" },
+        // West & East shelves
+        { id: "shelf-w", type: "shelf", x: 80, y: 310, width: 120, height: 34, label: "SHELF" },
+        { id: "shelf-e", type: "shelf", x: 1080, y: 310, width: 120, height: 34, label: "SHELF" },
+        // Prep tables inside each wing
+        { id: "table-w", type: "table", x: 350, y: 455, width: 130, height: 48, label: "WEST BENCH" },
+        { id: "table-e", type: "table", x: 800, y: 455, width: 130, height: 48, label: "EAST BENCH" },
       ];
+      foodZones = [
+        { x: 160, y: 380, width: 360, height: 270, label: "WEST FOOD ZONE" },
+        { x: 760, y: 380, width: 360, height: 270, label: "EAST FOOD ZONE" },
+      ];
+      dangerZones = [
+        { x: 525, y: 470, radius: 46, label: "HEAT LEAK" },
+        { x: 755, y: 470, radius: 46, label: "HEAT LEAK" },
+      ];
+    }
+    if (levelId === 1) {
+      foodZones = [];
+      dangerZones = [];
     }
   }
 
@@ -312,8 +334,8 @@
         {
           id: "fridge-2",
           type: "fridge",
-          name: "Cold Vault Unit A",
-          x: 245,
+          name: "West Refrigerator",
+          x: 150,
           y: 390,
           width: 78,
           height: 112,
@@ -321,13 +343,35 @@
           hovered: false,
         },
         {
+          id: "crate-w",
+          type: "crate",
+          name: "West Crate",
+          x: 540,
+          y: 365,
+          width: 74,
+          height: 60,
+          items: [],
+          hovered: false,
+        },
+        {
           id: "fridge-3",
           type: "fridge",
-          name: "Cold Vault Unit B",
-          x: 1035,
+          name: "East Refrigerator",
+          x: 1130,
           y: 390,
           width: 78,
           height: 112,
+          items: [],
+          hovered: false,
+        },
+        {
+          id: "crate-e",
+          type: "crate",
+          name: "East Crate",
+          x: 740,
+          y: 365,
+          width: 74,
+          height: 60,
           items: [],
           hovered: false,
         },
@@ -381,12 +425,21 @@
         createFoodItem("apple", 710, 610)
       );
     } else {
+      // Level 2: Two separate food collection zones with faster spoilage (1.5x)
+      const fast = 1.5;
       foodItems.push(
-        createFoodItem("meat", 360, 440),
-        createFoodItem("milk", 640, 410),
-        createFoodItem("vegetables", 900, 460),
-        createFoodItem("bread", 480, 600),
-        createFoodItem("apple", 810, 600)
+        // West zone
+        createFoodItem("meat", 220, 440, { spoilRate: FOOD_TYPES.meat.spoilRate * fast }),
+        createFoodItem("milk", 300, 560, { spoilRate: FOOD_TYPES.milk.spoilRate * fast }),
+        createFoodItem("apple", 410, 405, { spoilRate: FOOD_TYPES.apple.spoilRate * fast }),
+        createFoodItem("bread", 450, 590, { spoilRate: FOOD_TYPES.bread.spoilRate * fast }),
+        createFoodItem("vegetables", 210, 610, { spoilRate: FOOD_TYPES.vegetables.spoilRate * fast }),
+        // East zone
+        createFoodItem("meat", 1040, 440, { spoilRate: FOOD_TYPES.meat.spoilRate * fast }),
+        createFoodItem("milk", 970, 565, { spoilRate: FOOD_TYPES.milk.spoilRate * fast }),
+        createFoodItem("apple", 850, 405, { spoilRate: FOOD_TYPES.apple.spoilRate * fast }),
+        createFoodItem("bread", 830, 590, { spoilRate: FOOD_TYPES.bread.spoilRate * fast }),
+        createFoodItem("vegetables", 1050, 610, { spoilRate: FOOD_TYPES.vegetables.spoilRate * fast })
       );
     }
   }
@@ -522,6 +575,10 @@
     player.reset();
     if (level.id === 1) {
       player.hunger = 40; // Start below 60% so Step 1 is immediately actionable
+    } else {
+      player.x = 640;
+      player.y = 480; // Clear center corridor between West & East wings
+      player.hunger = 55;
     }
     consumeEffects = [];
     closeStorageModal();
@@ -1295,6 +1352,15 @@
       player.hunger = Math.max(0, player.hunger - 1.2 * dt);
       if (player.hunger <= 0) {
         player.health = Math.max(0, player.health - 3.0 * dt);
+      }
+
+      // Danger zones slowly damage player health
+      for (let i = 0; i < dangerZones.length; i += 1) {
+        const dz = dangerZones[i];
+        const dist = Math.hypot(player.x - dz.x, player.y - dz.y);
+        if (dist < dz.radius) {
+          player.health = Math.max(0, player.health - 10 * dt);
+        }
       }
 
       if (!openStorage) {
@@ -2141,6 +2207,46 @@
         PLAY_BOUNDS.bottom - PLAY_BOUNDS.top
       );
       ctx.restore();
+
+      // Level 2 food collection zones
+      foodZones.forEach((z) => {
+        ctx.save();
+        ctx.fillStyle = "rgba(143, 179, 89, 0.06)";
+        ctx.strokeStyle = "rgba(143, 179, 89, 0.28)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.roundRect(z.x, z.y, z.width, z.height, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.textAlign = "center";
+        ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillStyle = "rgba(185, 210, 148, 0.55)";
+        ctx.fillText(z.label, z.x + z.width / 2, z.y + 18);
+        ctx.restore();
+      });
+
+      // Level 2 environmental danger zones (heat / spoilage leaks)
+      dangerZones.forEach((dz) => {
+        const pulse = 0.72 + Math.sin(state.elapsedTime * 5 + dz.x) * 0.28;
+        ctx.save();
+        const grad = ctx.createRadialGradient(dz.x, dz.y, 6, dz.x, dz.y, dz.radius);
+        grad.addColorStop(0, `rgba(220, 74, 48, ${(0.38 * pulse).toFixed(2)})`);
+        grad.addColorStop(1, "rgba(220, 74, 48, 0.02)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(dz.x, dz.y, dz.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(235, 102, 72, ${(0.65 * pulse).toFixed(2)})`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.textAlign = "center";
+        ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillStyle = "#f2b2a5";
+        ctx.fillText(dz.label, dz.x, dz.y + 4);
+        ctx.restore();
+      });
 
       // Depth-sort obstacles, storage units, food items, and player by vertical position
       const drawables = [];
