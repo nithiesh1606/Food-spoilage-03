@@ -142,9 +142,51 @@
             </button>
           </div>
         </div>
+        <div id="hud-objectives" class="hud-objectives" aria-label="Level Objectives">
+          <div class="objectives-title">OBJECTIVES</div>
+          <div id="obj-step-1" class="objective-row active">
+            <span class="objective-check" id="obj-step-1-check">○</span>
+            <span class="objective-text">Step 1: Restore hunger to 60%</span>
+            <span class="objective-progress" id="obj-step-1-progress">40/60%</span>
+          </div>
+          <div id="obj-step-2" class="objective-row">
+            <span class="objective-check" id="obj-step-2-check">○</span>
+            <span class="objective-text">Step 2: Store 3 food items</span>
+            <span class="objective-progress" id="obj-step-2-progress">0/3</span>
+          </div>
+        </div>
         <div class="level-placeholder-banner">
           <h2 id="level-banner-title">LEVEL 1 STARTED</h2>
           <p id="level-banner-desc">Gameplay will be implemented in the next step.</p>
+        </div>
+      </section>
+
+      <!-- Level Complete Modal -->
+      <section id="level-complete-modal" class="overlay-screen storage-overlay" aria-label="Level Complete" hidden>
+        <div class="modal-panel pause-panel">
+          <div class="game-code">COMPLETE</div>
+          <h2 id="complete-title" class="modal-title">LEVEL 1 COMPLETE</h2>
+          <p id="complete-desc" class="modal-intro">
+            You mastered food consumption and cold storage!
+          </p>
+          <div class="complete-stats">
+            <div class="hud-stat">
+              <span class="hud-stat-label">SCORE</span>
+              <span id="complete-score" class="hud-stat-value score">0</span>
+            </div>
+            <div class="hud-stat">
+              <span class="hud-stat-label">STORED</span>
+              <span id="complete-stored" class="hud-stat-value fresh">0</span>
+            </div>
+          </div>
+          <div class="pause-actions">
+            <button id="btn-next-level" class="menu-btn menu-btn-primary" type="button">
+              LEVEL 2
+            </button>
+            <button id="btn-complete-menu" class="menu-btn menu-btn-secondary" type="button">
+              MAIN MENU
+            </button>
+          </div>
         </div>
       </section>
 

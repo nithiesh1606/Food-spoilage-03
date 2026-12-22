@@ -48,12 +48,24 @@
     initialized: false,
     running: false,
     paused: false,
+    levelCompleted: false,
     screen: "menu", // "menu" | "instructions" | "level"
     currentLevelId: 1,
     score: 0,
     remainingTime: 120,
     elapsedTime: 0,
     lastTimestamp: 0,
+  };
+
+  const objectives = {
+    step1Done: false,
+    step2Done: false,
+    hungerTarget: 60,
+    storeTarget: 3,
+    reset() {
+      this.step1Done = false;
+      this.step2Done = false;
+    },
   };
 
   // Playable movement bounds (floor area inside the 1280x720 canvas)
@@ -372,6 +384,20 @@
     btnPause: document.getElementById("btn-pause"),
     pauseModal: document.getElementById("pause-modal"),
     btnResume: document.getElementById("btn-resume"),
+    hudObjectives: document.getElementById("hud-objectives"),
+    objStep1: document.getElementById("obj-step-1"),
+    objStep1Check: document.getElementById("obj-step-1-check"),
+    objStep1Progress: document.getElementById("obj-step-1-progress"),
+    objStep2: document.getElementById("obj-step-2"),
+    objStep2Check: document.getElementById("obj-step-2-check"),
+    objStep2Progress: document.getElementById("obj-step-2-progress"),
+    levelCompleteModal: document.getElementById("level-complete-modal"),
+    completeTitle: document.getElementById("complete-title"),
+    completeDesc: document.getElementById("complete-desc"),
+    completeScore: document.getElementById("complete-score"),
+    completeStored: document.getElementById("complete-stored"),
+    btnNextLevel: document.getElementById("btn-next-level"),
+    btnCompleteMenu: document.getElementById("btn-complete-menu"),
     storageModal: document.getElementById("storage-modal"),
     storageTypeBadge: document.getElementById("storage-type-badge"),
     storageTitle: document.getElementById("storage-title"),
@@ -439,12 +465,21 @@
     }
 
     state.currentLevelId = level.id;
+    state.levelCompleted = false;
     state.score = 0;
     state.remainingTime = level.id === 1 ? 120 : 150;
+    objectives.reset();
     setPaused(false);
     player.reset();
+    if (level.id === 1) {
+      player.hunger = 40; // Start below 60% so Step 1 is immediately actionable
+    }
     consumeEffects = [];
     closeStorageModal();
+    if (ui.levelCompleteModal) {
+      ui.levelCompleteModal.hidden = true;
+      ui.levelCompleteModal.classList.remove("active");
+    }
     spawnLevelFood(level.id);
     spawnLevelStorage(level.id);
     spawnLevelObstacles(level.id);
@@ -497,6 +532,18 @@
     }
     if (ui.btnResume) {
       ui.btnResume.addEventListener("click", () => setPaused(false));
+    }
+    if (ui.btnNextLevel) {
+      ui.btnNextLevel.addEventListener("click", () => startLevel(2));
+    }
+    if (ui.btnCompleteMenu) {
+      ui.btnCompleteMenu.addEventListener("click", () => {
+        if (ui.levelCompleteModal) {
+          ui.levelCompleteModal.hidden = true;
+          ui.levelCompleteModal.classList.remove("active");
+        }
+        showScreen("menu");
+      });
     }
     if (ui.btnCloseStorage) {
       ui.btnCloseStorage.addEventListener("click", closeStorageModal);
@@ -773,6 +820,91 @@
     if (ui.hudSpoiledValue) ui.hudSpoiledValue.textContent = String(spoiledCount);
     if (ui.hudScoreValue) ui.hudScoreValue.textContent = String(state.score);
     if (ui.hudTimeValue) ui.hudTimeValue.textContent = formatTime(state.remainingTime);
+
+    updateObjectives(storedItems.length);
+  }
+
+  function updateObjectives(storedCount) {
+    if (!ui.hudObjectives) {
+      return;
+    }
+    const isLevel1 = state.currentLevelId === 1;
+    ui.hudObjectives.style.display = isLevel1 ? "block" : "none";
+    if (!isLevel1) {
+      return;
+    }
+
+    const hungerPct = Math.round(player.hunger);
+    if (!objectives.step1Done && hungerPct >= objectives.hungerTarget) {
+      objectives.step1Done = true;
+      state.score += 50;
+      interactionToast = { text: "Objective Complete: Hunger Restored!", timer: 2.5 };
+    }
+    if (!objectives.step2Done && storedCount >= objectives.storeTarget) {
+      objectives.step2Done = true;
+      state.score += 100;
+      interactionToast = { text: "Objective Complete: Food Stored!", timer: 2.5 };
+    }
+
+    if (ui.objStep1) {
+      ui.objStep1.classList.toggle("done", objectives.step1Done);
+      ui.objStep1.classList.toggle("active", !objectives.step1Done);
+    }
+    if (ui.objStep1Check) ui.objStep1Check.textContent = objectives.step1Done ? "✓" : "○";
+    if (ui.objStep1Progress) {
+      ui.objStep1Progress.textContent = objectives.step1Done
+        ? "DONE"
+        : `${hungerPct}/${objectives.hungerTarget}%`;
+    }
+
+    if (ui.objStep2) {
+      ui.objStep2.classList.toggle("done", objectives.step2Done);
+      ui.objStep2.classList.toggle("active", objectives.step1Done && !objectives.step2Done);
+    }
+    if (ui.objStep2Check) ui.objStep2Check.textContent = objectives.step2Done ? "✓" : "○";
+    if (ui.objStep2Progress) {
+      ui.objStep2Progress.textContent = objectives.step2Done
+        ? "DONE"
+        : `${Math.min(storedCount, objectives.storeTarget)}/${objectives.storeTarget}`;
+    }
+
+    if (objectives.step1Done && objectives.step2Done && !state.levelCompleted) {
+      completeLevel(1, storedCount);
+    }
+  }
+
+  function unlockLevel2() {
+    const lvl2 = LEVELS.find((l) => l.id === 2);
+    if (lvl2) {
+      lvl2.unlocked = true;
+    }
+    if (ui.btnLevel2) {
+      ui.btnLevel2.disabled = false;
+      ui.btnLevel2.removeAttribute("aria-disabled");
+      ui.btnLevel2.classList.remove("locked");
+      ui.btnLevel2.classList.add("unlocked");
+      const status = ui.btnLevel2.querySelector(".level-status");
+      if (status) {
+        status.textContent = "UNLOCKED";
+        status.classList.remove("locked-text");
+        status.classList.add("unlocked-text");
+      }
+    }
+  }
+
+  function completeLevel(levelId, storedCount) {
+    state.levelCompleted = true;
+    closeStorageModal();
+    if (levelId === 1) {
+      unlockLevel2();
+    }
+    if (ui.completeTitle) ui.completeTitle.textContent = `LEVEL ${levelId} COMPLETE`;
+    if (ui.completeScore) ui.completeScore.textContent = String(state.score);
+    if (ui.completeStored) ui.completeStored.textContent = String(storedCount);
+    if (ui.levelCompleteModal) {
+      ui.levelCompleteModal.hidden = false;
+      ui.levelCompleteModal.classList.add("active");
+    }
   }
 
   function updateHungerHud() {
@@ -1096,7 +1228,7 @@
       }
     });
 
-    if (state.screen === "level" && !state.paused) {
+    if (state.screen === "level" && !state.paused && !state.levelCompleted) {
       state.remainingTime = Math.max(0, state.remainingTime - dt);
       player.hunger = Math.max(0, player.hunger - 1.2 * dt);
       if (player.hunger <= 0) {

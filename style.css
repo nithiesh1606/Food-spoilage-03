@@ -550,6 +550,82 @@ body {
   margin-top: 8px;
 }
 
+/* Objectives Panel */
+.hud-objectives {
+  align-self: flex-start;
+  margin-top: 10px;
+  padding: 8px 12px;
+  min-width: 265px;
+  background: rgba(11, 16, 11, 0.86);
+  border: 1px solid rgba(143, 179, 89, 0.35);
+  border-radius: 5px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+.objectives-title {
+  margin-bottom: 6px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #8f9e88;
+}
+
+.objective-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  margin-bottom: 4px;
+  font-size: 0.75rem;
+  color: #96a48e;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.objective-row:last-child {
+  margin-bottom: 0;
+}
+
+.objective-row.active {
+  color: #edf2e6;
+  background: rgba(143, 179, 89, 0.14);
+  border-color: rgba(143, 179, 89, 0.55);
+}
+
+.objective-row.done {
+  color: #8fd15c;
+  opacity: 0.88;
+}
+
+.objective-row.done .objective-text {
+  text-decoration: line-through;
+}
+
+.objective-check {
+  font-weight: 800;
+  width: 14px;
+  text-align: center;
+}
+
+.objective-text {
+  flex: 1;
+}
+
+.objective-progress {
+  font-weight: 700;
+  font-size: 0.72rem;
+  color: #d9c273;
+}
+
+.complete-stats {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
 .level-placeholder-banner {
   margin: auto;
   padding: 24px 36px;
