@@ -110,6 +110,108 @@
     down: false,
   };
 
+  // Food type definitions (stored as structured JS objects)
+  const FOOD_TYPES = {
+    apple: {
+      id: "apple",
+      name: "Fresh Apple",
+      spoilRate: 2.0, // freshness points lost per second
+      baseFreshness: 100,
+      radius: 20,
+      color: "#c9433b",
+    },
+    bread: {
+      id: "bread",
+      name: "Bread",
+      spoilRate: 1.6,
+      baseFreshness: 100,
+      radius: 24,
+      color: "#c8964e",
+    },
+    meat: {
+      id: "meat",
+      name: "Meat",
+      spoilRate: 3.4,
+      baseFreshness: 100,
+      radius: 24,
+      color: "#b0484f",
+    },
+    milk: {
+      id: "milk",
+      name: "Milk",
+      spoilRate: 2.8,
+      baseFreshness: 100,
+      radius: 22,
+      color: "#dfe6e8",
+    },
+    vegetables: {
+      id: "vegetables",
+      name: "Vegetables",
+      spoilRate: 2.3,
+      baseFreshness: 100,
+      radius: 24,
+      color: "#5fa352",
+    },
+  };
+
+  const INTERACT_DISTANCE = 86;
+  let foodItems = [];
+  let nextFoodId = 1;
+  let activeInteraction = null;
+  let interactionToast = { text: "", timer: 0 };
+
+  function createFoodItem(typeId, x, y, options = {}) {
+    const def = FOOD_TYPES[typeId];
+    if (!def) {
+      return null;
+    }
+    const freshness = Math.max(0, Math.min(100, options.freshness ?? def.baseFreshness));
+    const spoilRate = options.spoilRate ?? def.spoilRate;
+
+    return {
+      id: nextFoodId++,
+      type: def.id,
+      name: def.name,
+      x,
+      y,
+      radius: def.radius,
+      freshness,
+      maxFreshness: 100,
+      spoilRate,
+      spoilTimer: 0, // seconds elapsed while spoiling
+      spoiled: freshness <= 0,
+      interactable: true,
+      hovered: false,
+      collected: false,
+    };
+  }
+
+  function spawnLevelFood(levelId) {
+    foodItems = [];
+    nextFoodId = 1;
+    activeInteraction = null;
+    interactionToast = { text: "", timer: 0 };
+
+    if (levelId === 1) {
+      foodItems.push(
+        createFoodItem("apple", 330, 420, { freshness: 96 }),
+        createFoodItem("bread", 540, 595, { freshness: 88 }),
+        createFoodItem("meat", 790, 415, { freshness: 78 }),
+        createFoodItem("milk", 920, 580, { freshness: 84 }),
+        createFoodItem("vegetables", 460, 470, { freshness: 92 }),
+        createFoodItem("apple", 710, 610, { freshness: 72 })
+      );
+    } else {
+      foodItems.push(
+        createFoodItem("meat", 360, 440, { freshness: 90 }),
+        createFoodItem("milk", 640, 410, { freshness: 85 }),
+        createFoodItem("vegetables", 900, 460, { freshness: 95 }),
+        createFoodItem("bread", 480, 600, { freshness: 80 }),
+        createFoodItem("apple", 810, 600, { freshness: 92 })
+      );
+    }
+  }
+
   // Ambient floating dust/spore particles
   const dustParticles = Array.from({ length: 28 }, (_, i) => ({
     x: (i * 97) % GAME_CONFIG.width,
@@ -197,6 +299,7 @@
 
     state.currentLevelId = level.id;
     player.reset();
+    spawnLevelFood(level.id);
     if (ui.hudLevelCode) {
       ui.hudLevelCode.textContent = level.code;
     }
@@ -250,6 +353,9 @@
       if (key === "d" || key === "arrowright") keys.right = true;
       if (key === "w" || key === "arrowup") keys.up = true;
       if (key === "s" || key === "arrowdown") keys.down = true;
+      if (key === "e" && state.screen === "level" && !event.repeat) {
+        interactWithNearestFood();
+      }
     });
 
     window.addEventListener("keyup", (event) => {
@@ -341,6 +447,63 @@
     }
   }
 
+  function getFreshnessColor(freshness) {
+    if (freshness >= 60) return "#7ec850";
+    if (freshness >= 30) return "#d9a243";
+    return "#d44c44";
+  }
+
+  function interactWithNearestFood() {
+    if (!activeInteraction) {
+      return;
+    }
+    const item = activeInteraction;
+    const status = item.spoiled
+      ? "SPOILED"
+      : `${Math.ceil(item.freshness)}% fresh`;
+    interactionToast = {
+      text: `${item.name} — ${status}`,
+      timer: 2.4,
+    };
+  }
+
+  function updateFood(dt) {
+    let nearest = null;
+    let nearestDist = INTERACT_DISTANCE;
+    const playerCenterY = player.y - 24;
+
+    foodItems.forEach((item) => {
+      if (item.collected) {
+        return;
+      }
+
+      if (!item.spoiled) {
+        item.spoilTimer += dt;
+        item.freshness = Math.max(0, item.freshness - item.spoilRate * dt);
+        if (item.freshness <= 0) {
+          item.freshness = 0;
+          item.spoiled = true;
+        }
+      }
+
+      const dist = Math.hypot(player.x - item.x, playerCenterY - item.y);
+      item.hovered = false;
+      if (item.interactable && dist < nearestDist) {
+        nearestDist = dist;
+        nearest = item;
+      }
+    });
+
+    if (nearest) {
+      nearest.hovered = true;
+    }
+    activeInteraction = nearest;
+
+    if (interactionToast.timer > 0) {
+      interactionToast.timer = Math.max(0, interactionToast.timer - dt);
+    }
+  }
+
   function update(dt) {
     state.elapsedTime += dt;
 
@@ -353,6 +516,7 @@
 
     if (state.screen === "level") {
       updatePlayer(dt);
+      updateFood(dt);
     }
   }
 
@@ -709,6 +873,236 @@
     ctx.restore();
   }
 
+  function drawFoodItem(item) {
+    const { x, y, type, freshness, spoiled, hovered } = item;
+    const bob = Math.sin(state.elapsedTime * 2.5 + item.id * 1.1) * 1.8;
+
+    ctx.save();
+    ctx.translate(x, y + bob);
+
+    // Ground shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+    ctx.beginPath();
+    ctx.ellipse(0, 14 - bob, 20, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Interactable highlight ring
+    if (hovered) {
+      ctx.strokeStyle = "rgba(143, 179, 89, 0.9)";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 14 - bob, 27, 10, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Visual dim/spoilage tint when low freshness
+    if (spoiled) {
+      ctx.globalAlpha = 0.65;
+    }
+
+    switch (type) {
+      case "apple": {
+        // Red apple body
+        ctx.fillStyle = spoiled ? "#5c4a3e" : "#cc3f35";
+        ctx.strokeStyle = "#260f0d";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 2, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Shine
+        ctx.fillStyle = "rgba(255, 210, 200, 0.35)";
+        ctx.beginPath();
+        ctx.ellipse(-4, -3, 3.5, 5, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+        // Stem
+        ctx.strokeStyle = "#5c3b1f";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, -10);
+        ctx.lineTo(2, -18);
+        ctx.stroke();
+        // Leaf
+        ctx.fillStyle = spoiled ? "#6b663e" : "#6ab547";
+        ctx.beginPath();
+        ctx.ellipse(6, -13, 6, 3, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case "bread": {
+        // Loaf body
+        ctx.fillStyle = spoiled ? "#6e6850" : "#c79148";
+        ctx.strokeStyle = "#3b260f";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-20, -9, 40, 22, [12, 12, 5, 5]);
+        ctx.fill();
+        ctx.stroke();
+        // Top score lines
+        ctx.strokeStyle = spoiled ? "#51503c" : "#8f6025";
+        ctx.lineWidth = 2;
+        for (let sx = -10; sx <= 10; sx += 10) {
+          ctx.beginPath();
+          ctx.moveTo(sx - 3, -5);
+          ctx.lineTo(sx + 3, 2);
+          ctx.stroke();
+        }
+        break;
+      }
+
+      case "meat": {
+        // Raw steak cut
+        ctx.fillStyle = spoiled ? "#615153" : "#b8444e";
+        ctx.strokeStyle = "#331418";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-20, -8, 40, 21, 9);
+        ctx.fill();
+        ctx.stroke();
+        // Fat trim & bone
+        ctx.strokeStyle = spoiled ? "#948c7e" : "#ebd8ce";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-12, -2);
+        ctx.quadraticCurveTo(0, 6, 12, -2);
+        ctx.stroke();
+        ctx.fillStyle = spoiled ? "#a69e8d" : "#f0ebe1";
+        ctx.beginPath();
+        ctx.arc(-10, 4, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case "milk": {
+        // Milk carton
+        ctx.fillStyle = spoiled ? "#9aa392" : "#e5ecef";
+        ctx.strokeStyle = "#2b383d";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-12, -10, 24, 26, 2);
+        ctx.fill();
+        ctx.stroke();
+        // Gable top
+        ctx.fillStyle = spoiled ? "#78877c" : "#6ea5c2";
+        ctx.beginPath();
+        ctx.moveTo(-12, -10);
+        ctx.lineTo(0, -19);
+        ctx.lineTo(12, -10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Label stripe
+        ctx.fillStyle = spoiled ? "#5a6658" : "#4b8cb0";
+        ctx.fillRect(-10, 0, 20, 9);
+        break;
+      }
+
+      case "vegetables": {
+        // Leafy bundle & carrot
+        ctx.fillStyle = spoiled ? "#5a613a" : "#4e9c46";
+        ctx.strokeStyle = "#1f381b";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(-8, 2, 9, 0, Math.PI * 2);
+        ctx.arc(6, 0, 10, 0, Math.PI * 2);
+        ctx.arc(-1, -6, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Carrot accent
+        ctx.fillStyle = spoiled ? "#7d603c" : "#e07e34";
+        ctx.beginPath();
+        ctx.moveTo(2, 11);
+        ctx.lineTo(17, 1);
+        ctx.lineTo(19, 8);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      }
+    }
+
+    ctx.globalAlpha = 1;
+
+    // Mold spots when freshness drops below 40%
+    if (freshness < 40) {
+      ctx.fillStyle = "rgba(116, 138, 69, 0.85)";
+      ctx.beginPath();
+      ctx.arc(-6, -1, 2.5, 0, Math.PI * 2);
+      ctx.arc(7, 4, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Freshness indicator bar above the food
+    const barW = 48;
+    const barH = 7;
+    const barX = -barW / 2;
+    const barY = -36;
+    const pct = Math.max(0, Math.min(1, freshness / item.maxFreshness));
+    const barColor = getFreshnessColor(freshness);
+
+    ctx.fillStyle = "rgba(10, 14, 10, 0.88)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, barH, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    if (pct > 0) {
+      ctx.fillStyle = barColor;
+      ctx.beginPath();
+      ctx.roundRect(barX + 1, barY + 1, Math.max(2, (barW - 2) * pct), barH - 2, 2);
+      ctx.fill();
+    }
+
+    // Numeric freshness label
+    ctx.textAlign = "center";
+    ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillStyle = spoiled ? "#e06c65" : "#e6ede0";
+    ctx.fillText(spoiled ? "SPOILED" : `${Math.ceil(freshness)}%`, 0, barY - 4);
+
+    // Interaction prompt when player is nearby
+    if (hovered) {
+      ctx.fillStyle = "rgba(12, 18, 12, 0.92)";
+      ctx.strokeStyle = "#8fb359";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(-42, barY - 34, 84, 20, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "#e8f0df";
+      ctx.fillText("[E] INSPECT", 0, barY - 21);
+    }
+
+    ctx.restore();
+  }
+
+  function drawInteractionToast() {
+    if (interactionToast.timer <= 0 || !interactionToast.text) {
+      return;
+    }
+    const alpha = Math.min(1, interactionToast.timer * 2);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "rgba(12, 17, 12, 0.92)";
+    ctx.strokeStyle = "#8fb359";
+    ctx.lineWidth = 1.5;
+    const w = 300;
+    const h = 38;
+    const x = (GAME_CONFIG.width - w) / 2;
+    const y = GAME_CONFIG.height - 64;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.font = "600 14px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillStyle = "#edf2e6";
+    ctx.fillText(interactionToast.text, GAME_CONFIG.width / 2, y + 24);
+    ctx.restore();
+  }
+
   function render() {
     if (!ctx) {
       return;
@@ -730,7 +1124,15 @@
       );
       ctx.restore();
 
-      drawPlayer();
+      // Depth-sort food items and player by vertical position
+      const drawables = foodItems
+        .filter((item) => !item.collected)
+        .map((item) => ({ sortY: item.y + 10, draw: () => drawFoodItem(item) }));
+      drawables.push({ sortY: player.y, draw: drawPlayer });
+      drawables.sort((a, b) => a.sortY - b.sortY);
+      drawables.forEach((d) => d.draw());
+
+      drawInteractionToast();
     }
   }
 
