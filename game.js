@@ -192,6 +192,9 @@
   let levelObstacles = [];
   let dangerZones = [];
   let foodZones = [];
+  let movingHazards = [];
+  let tempGates = [];
+  let hazardHitCooldown = 0;
   let solidCache = []; // Precomputed AABB rectangles for fast collision checks
   let collisionFeedbackTimer = 0;
   let storageUiRefreshTimer = 0;
@@ -279,10 +282,62 @@
         { x: 525, y: 470, radius: 46, label: "HEAT LEAK" },
         { x: 755, y: 470, radius: 46, label: "HEAT LEAK" },
       ];
+      // Predictable patrolling hazard objects (kept clear of storage doors)
+      movingHazards = [
+        {
+          id: "drone-w",
+          x: 280,
+          y: 520,
+          radius: 18,
+          axis: "x",
+          origin: 315,
+          range: 95,
+          speed: 1.5,
+          phase: 0,
+        },
+        {
+          id: "drone-e",
+          x: 965,
+          y: 520,
+          radius: 18,
+          axis: "x",
+          origin: 965,
+          range: 95,
+          speed: 1.5,
+          phase: Math.PI,
+        },
+      ];
+      // Temporary blocked pathways (only one closes at a time)
+      tempGates = [
+        {
+          id: "gate-top",
+          x: 622,
+          y: 430,
+          width: 36,
+          height: 30,
+          phase: 0,
+          cycle: 10,
+          state: "open", // "open" | "warning" | "closed"
+        },
+        {
+          id: "gate-bot",
+          x: 622,
+          y: 500,
+          width: 36,
+          height: 30,
+          phase: 5,
+          cycle: 10,
+          state: "open",
+        },
+      ];
+      hazardHitCooldown = 0;
     }
     if (levelId === 1) {
       foodZones = [];
       dangerZones = [];
+      movingHazards = [];
+      tempGates = [];
+      hazardHitCooldown = 0;
     }
   }
 
@@ -1384,6 +1439,81 @@
     consumeEffects = consumeEffects.filter((effect) => effect.timer > 0);
   }
 
+  function updateDynamicHazards(dt) {
+    if (hazardHitCooldown > 0) {
+      hazardHitCooldown = Math.max(0, hazardHitCooldown - dt);
+    }
+
+    // 1. Update moving hazard objects on predictable sine patrol paths
+    movingHazards.forEach((h) => {
+      if (h.axis === "x") {
+        h.x = h.origin + Math.sin(state.elapsedTime * h.speed + h.phase) * h.range;
+      } else {
+        h.y = h.origin + Math.sin(state.elapsedTime * h.speed + h.phase) * h.range;
+      }
+
+      const dist = Math.hypot(player.x - h.x, player.y - 24 - h.y);
+      if (dist < h.radius + 18 && hazardHitCooldown <= 0) {
+        player.health = Math.max(0, player.health - 12);
+        hazardHitCooldown = 1.0;
+        collisionFeedbackTimer = 0.25;
+        interactionToast = { text: "Hit by hazard drone! -12 HP", timer: 1.6 };
+      }
+    });
+
+    // 2. Update temporary blocked pathway gates
+    tempGates.forEach((g) => {
+      const t = (state.elapsedTime + g.phase) % g.cycle;
+      if (t < 4.5) {
+        g.state = "open";
+      } else if (t < 6.0) {
+        g.state = "warning";
+      } else {
+        g.state = "closed";
+      }
+
+      // Solid collision with player only while gate is closed
+      if (g.state === "closed") {
+        const pLeft = player.x + player.hitbox.offsetX;
+        const pRight = pLeft + player.hitbox.width;
+        const pTop = player.y + player.hitbox.offsetY;
+        const pBottom = pTop + player.hitbox.height;
+        if (
+          pRight > g.x &&
+          pLeft < g.x + g.width &&
+          pBottom > g.y &&
+          pTop < g.y + g.height
+        ) {
+          if (player.x < g.x + g.width / 2) {
+            player.x = g.x - (player.hitbox.offsetX + player.hitbox.width);
+          } else {
+            player.x = g.x + g.width - player.hitbox.offsetX;
+          }
+          player.vx = 0;
+          collisionFeedbackTimer = 0.18;
+        }
+      }
+    });
+
+    // 3. Spoilage zones accelerate deterioration for nearby floor food
+    if (dangerZones.length > 0) {
+      foodItems.forEach((item) => {
+        if (item.collected || item.spoiled) return;
+        for (let i = 0; i < dangerZones.length; i += 1) {
+          const dz = dangerZones[i];
+          if (Math.hypot(item.x - dz.x, item.y - dz.y) < dz.radius + 75) {
+            item.freshness = Math.max(0, item.freshness - item.spoilRate * 1.2 * dt);
+            if (item.freshness <= 0) {
+              item.freshness = 0;
+              item.spoiled = true;
+            }
+            break;
+          }
+        }
+      });
+    }
+  }
+
   function update(dt) {
     state.elapsedTime += dt;
 
@@ -1413,6 +1543,7 @@
       if (!openStorage) {
         updatePlayer(dt);
       }
+      updateDynamicHazards(dt);
       updateFood(dt);
       updateHud();
     }
@@ -2292,6 +2423,71 @@
         ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
         ctx.fillStyle = "#f2b2a5";
         ctx.fillText(dz.label, dz.x, dz.y + 4);
+        ctx.restore();
+      });
+
+      // Temporary blocked pathway gates
+      tempGates.forEach((g) => {
+        ctx.save();
+        if (g.state === "closed") {
+          ctx.fillStyle = "#b84339";
+          ctx.strokeStyle = "#330e0b";
+          ctx.lineWidth = 2;
+          ctx.fillRect(g.x, g.y, g.width, g.height);
+          ctx.strokeRect(g.x, g.y, g.width, g.height);
+          ctx.strokeStyle = "#f2c14e";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(g.x + 4, g.y + g.height / 2);
+          ctx.lineTo(g.x + g.width - 4, g.y + g.height / 2);
+          ctx.stroke();
+        } else if (g.state === "warning") {
+          const blink = 0.4 + Math.abs(Math.sin(state.elapsedTime * 10)) * 0.5;
+          ctx.fillStyle = `rgba(227, 178, 60, ${blink.toFixed(2)})`;
+          ctx.strokeStyle = "#e3b23c";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 4]);
+          ctx.fillRect(g.x, g.y, g.width, g.height);
+          ctx.strokeRect(g.x, g.y, g.width, g.height);
+        } else {
+          ctx.strokeStyle = "rgba(143, 179, 89, 0.25)";
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 4]);
+          ctx.strokeRect(g.x, g.y, g.width, g.height);
+        }
+        ctx.restore();
+      });
+
+      // Moving hazard drones + patrol track warning line
+      movingHazards.forEach((h) => {
+        ctx.save();
+        ctx.strokeStyle = "rgba(235, 102, 72, 0.28)";
+        ctx.lineWidth = 3;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(h.origin - h.range, h.y);
+        ctx.lineTo(h.origin + h.range, h.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+        ctx.beginPath();
+        ctx.ellipse(h.x, h.y + 14, 16, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const pulse = 0.78 + Math.sin(state.elapsedTime * 8 + h.phase) * 0.22;
+        ctx.fillStyle = "#c9453e";
+        ctx.strokeStyle = "#2b0d0b";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = `rgba(255, 224, 130, ${pulse.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, 6, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       });
 
