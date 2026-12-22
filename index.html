@@ -108,6 +108,40 @@
           <p id="level-banner-desc">Gameplay will be implemented in the next step.</p>
         </div>
       </section>
+
+      <!-- Storage Interface Modal -->
+      <section id="storage-modal" class="overlay-screen storage-overlay" aria-label="Storage Interface" hidden>
+        <div class="modal-panel storage-panel">
+          <div class="storage-header">
+            <div>
+              <div id="storage-type-badge" class="game-code">REFRIGERATOR</div>
+              <h2 id="storage-title" class="modal-title">Cold Storage</h2>
+              <p id="storage-protection" class="storage-protection">85% spoilage reduction</p>
+            </div>
+            <div class="storage-usage-box">
+              <span class="storage-usage-label">CAPACITY</span>
+              <span id="storage-usage-value" class="storage-usage-value">0 / 6</span>
+            </div>
+          </div>
+
+          <div class="storage-columns">
+            <div class="storage-col">
+              <h3 class="storage-col-title">STORED FOOD</h3>
+              <div id="storage-stored-list" class="storage-list"></div>
+            </div>
+            <div class="storage-col">
+              <h3 class="storage-col-title">FLOOR FOOD (DEPOSIT)</h3>
+              <div id="storage-available-list" class="storage-list"></div>
+            </div>
+          </div>
+
+          <div class="modal-actions">
+            <button id="btn-close-storage" class="menu-btn menu-btn-secondary" type="button">
+              CLOSE [E / ESC]
+            </button>
+          </div>
+        </div>
+      </section>
     </div>
   </main>
 

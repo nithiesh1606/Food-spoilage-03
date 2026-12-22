@@ -168,8 +168,85 @@
   let foodItems = [];
   let nextFoodId = 1;
   let activeInteraction = null;
+  let activeStorageTarget = null;
+  let openStorage = null;
+  let storageUnits = [];
+  let storageUiRefreshTimer = 0;
   let interactionToast = { text: "", timer: 0 };
   let consumeEffects = [];
+
+  const STORAGE_TYPES = {
+    fridge: {
+      id: "fridge",
+      label: "REFRIGERATOR",
+      capacity: 6,
+      spoilMultiplier: 0.15, // 85% slower spoilage
+      protectionText: "Refrigerator • Slows spoilage by 85%",
+    },
+    crate: {
+      id: "crate",
+      label: "STORAGE CRATE",
+      capacity: 4,
+      spoilMultiplier: 0.65, // 35% slower spoilage
+      protectionText: "Storage Crate • Slows spoilage by 35%",
+    },
+  };
+
+  function spawnLevelStorage(levelId) {
+    if (levelId === 1) {
+      storageUnits = [
+        {
+          id: "fridge-1",
+          type: "fridge",
+          name: "Pantry Refrigerator",
+          x: 245,
+          y: 390,
+          width: 78,
+          height: 112,
+          items: [],
+          hovered: false,
+        },
+        {
+          id: "crate-1",
+          type: "crate",
+          name: "Supply Crate",
+          x: 1035,
+          y: 410,
+          width: 82,
+          height: 68,
+          items: [],
+          hovered: false,
+        },
+      ];
+    } else {
+      storageUnits = [
+        {
+          id: "fridge-2",
+          type: "fridge",
+          name: "Cold Vault Unit A",
+          x: 245,
+          y: 390,
+          width: 78,
+          height: 112,
+          items: [],
+          hovered: false,
+        },
+        {
+          id: "fridge-3",
+          type: "fridge",
+          name: "Cold Vault Unit B",
+          x: 1035,
+          y: 390,
+          width: 78,
+          height: 112,
+          items: [],
+          hovered: false,
+        },
+      ];
+    }
+    openStorage = null;
+    activeStorageTarget = null;
+  }
 
   function createFoodItem(typeId, x, y, options = {}) {
     const def = FOOD_TYPES[typeId];
@@ -254,6 +331,14 @@
     hudLevelName: document.getElementById("hud-level-name"),
     hudHungerFill: document.getElementById("hud-hunger-fill"),
     hudHungerValue: document.getElementById("hud-hunger-value"),
+    storageModal: document.getElementById("storage-modal"),
+    storageTypeBadge: document.getElementById("storage-type-badge"),
+    storageTitle: document.getElementById("storage-title"),
+    storageProtection: document.getElementById("storage-protection"),
+    storageUsageValue: document.getElementById("storage-usage-value"),
+    storageStoredList: document.getElementById("storage-stored-list"),
+    storageAvailableList: document.getElementById("storage-available-list"),
+    btnCloseStorage: document.getElementById("btn-close-storage"),
     levelBannerTitle: document.getElementById("level-banner-title"),
     levelBannerDesc: document.getElementById("level-banner-desc"),
   };
@@ -315,7 +400,9 @@
     state.currentLevelId = level.id;
     player.reset();
     consumeEffects = [];
+    closeStorageModal();
     spawnLevelFood(level.id);
+    spawnLevelStorage(level.id);
     updateHungerHud();
     if (ui.hudLevelCode) {
       ui.hudLevelCode.textContent = level.code;
@@ -350,13 +437,25 @@
       ui.btnLevel2.addEventListener("click", () => startLevel(2));
     }
     if (ui.btnBackToMenu) {
-      ui.btnBackToMenu.addEventListener("click", () => showScreen("menu"));
+      ui.btnBackToMenu.addEventListener("click", () => {
+        closeStorageModal();
+        showScreen("menu");
+      });
+    }
+    if (ui.btnCloseStorage) {
+      ui.btnCloseStorage.addEventListener("click", closeStorageModal);
     }
 
     window.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && state.screen !== "menu") {
-        showScreen("menu");
-        return;
+      if (event.key === "Escape") {
+        if (openStorage) {
+          closeStorageModal();
+          return;
+        }
+        if (state.screen !== "menu") {
+          showScreen("menu");
+          return;
+        }
       }
 
       const key = event.key.toLowerCase();
@@ -366,13 +465,25 @@
         }
       }
 
+      if (key === "e" && state.screen === "level" && !event.repeat) {
+        if (openStorage) {
+          closeStorageModal();
+        } else if (activeStorageTarget) {
+          openStorageModal(activeStorageTarget);
+        } else {
+          interactWithNearestFood();
+        }
+        return;
+      }
+
+      if (openStorage) {
+        return;
+      }
+
       if (key === "a" || key === "arrowleft") keys.left = true;
       if (key === "d" || key === "arrowright") keys.right = true;
       if (key === "w" || key === "arrowup") keys.up = true;
       if (key === "s" || key === "arrowdown") keys.down = true;
-      if (key === "e" && state.screen === "level" && !event.repeat) {
-        interactWithNearestFood();
-      }
     });
 
     window.addEventListener("keyup", (event) => {
@@ -541,6 +652,168 @@
     };
   }
 
+  function openStorageModal(unit) {
+    openStorage = unit;
+    keys.left = false;
+    keys.right = false;
+    keys.up = false;
+    keys.down = false;
+    if (ui.storageModal) {
+      ui.storageModal.hidden = false;
+      ui.storageModal.classList.add("active");
+    }
+    renderStorageModal();
+  }
+
+  function closeStorageModal() {
+    openStorage = null;
+    if (ui.storageModal) {
+      ui.storageModal.hidden = true;
+      ui.storageModal.classList.remove("active");
+    }
+  }
+
+  function depositFoodToStorage(itemId) {
+    if (!openStorage) {
+      return;
+    }
+    const def = STORAGE_TYPES[openStorage.type];
+    if (openStorage.items.length >= def.capacity) {
+      interactionToast = { text: `${openStorage.name} is FULL!`, timer: 2.0 };
+      return;
+    }
+    const item = foodItems.find((f) => f.id === itemId && !f.collected);
+    if (!item) {
+      return;
+    }
+    item.collected = true;
+    openStorage.items.push(item);
+    interactionToast = {
+      text: `Stored ${item.name} in ${openStorage.name}`,
+      timer: 2.0,
+    };
+    renderStorageModal();
+  }
+
+  function retrieveFoodFromStorage(itemId) {
+    if (!openStorage) {
+      return;
+    }
+    const index = openStorage.items.findIndex((f) => f.id === itemId);
+    if (index === -1) {
+      return;
+    }
+    const [item] = openStorage.items.splice(index, 1);
+    const offsetX = openStorage.x < GAME_CONFIG.width / 2 ? 95 : -95;
+    item.x = openStorage.x + offsetX + (Math.random() - 0.5) * 32;
+    item.y = openStorage.y + 40 + (Math.random() - 0.5) * 24;
+    item.collected = false;
+    interactionToast = {
+      text: `Retrieved ${item.name} (${Math.ceil(item.freshness)}% fresh)`,
+      timer: 2.0,
+    };
+    renderStorageModal();
+  }
+
+  function renderStorageModal() {
+    if (!openStorage || !ui.storageStoredList || !ui.storageAvailableList) {
+      return;
+    }
+    const def = STORAGE_TYPES[openStorage.type];
+    const isFull = openStorage.items.length >= def.capacity;
+
+    if (ui.storageTypeBadge) ui.storageTypeBadge.textContent = def.label;
+    if (ui.storageTitle) ui.storageTitle.textContent = openStorage.name;
+    if (ui.storageProtection) ui.storageProtection.textContent = def.protectionText;
+    if (ui.storageUsageValue) {
+      ui.storageUsageValue.textContent = `${openStorage.items.length} / ${def.capacity}`;
+    }
+
+    // Stored items list
+    ui.storageStoredList.innerHTML = "";
+    if (openStorage.items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "storage-empty";
+      empty.textContent = "No food stored yet.";
+      ui.storageStoredList.appendChild(empty);
+    } else {
+      openStorage.items.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "storage-item";
+
+        const info = document.createElement("div");
+        info.className = "storage-item-info";
+
+        const name = document.createElement("span");
+        name.className = "storage-item-name";
+        name.textContent = item.name;
+
+        const fresh = document.createElement("span");
+        fresh.className = "storage-item-freshness";
+        fresh.style.color = getFreshnessColor(item.freshness);
+        fresh.textContent = item.spoiled
+          ? "0% SPOILED"
+          : `${Math.ceil(item.freshness)}% fresh`;
+
+        info.appendChild(name);
+        info.appendChild(fresh);
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "storage-action-btn retrieve";
+        btn.textContent = "Retrieve";
+        btn.addEventListener("click", () => retrieveFoodFromStorage(item.id));
+
+        row.appendChild(info);
+        row.appendChild(btn);
+        ui.storageStoredList.appendChild(row);
+      });
+    }
+
+    // Available floor items list
+    const floorItems = foodItems.filter((f) => !f.collected);
+    ui.storageAvailableList.innerHTML = "";
+    if (floorItems.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "storage-empty";
+      empty.textContent = "No food on the floor.";
+      ui.storageAvailableList.appendChild(empty);
+    } else {
+      floorItems.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "storage-item";
+
+        const info = document.createElement("div");
+        info.className = "storage-item-info";
+
+        const name = document.createElement("span");
+        name.className = "storage-item-name";
+        name.textContent = item.name;
+
+        const fresh = document.createElement("span");
+        fresh.className = "storage-item-freshness";
+        fresh.style.color = getFreshnessColor(item.freshness);
+        fresh.textContent = item.spoiled
+          ? "0% SPOILED"
+          : `${Math.ceil(item.freshness)}% fresh`;
+
+        info.appendChild(name);
+        info.appendChild(fresh);
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "storage-action-btn";
+        btn.textContent = isFull ? "Full" : "Deposit";
+        btn.disabled = isFull;
+        btn.addEventListener("click", () => depositFoodToStorage(item.id));
+
+        row.appendChild(info);
+        row.appendChild(btn);
+        ui.storageAvailableList.appendChild(row);
+      });
+    }
+  }
+
   function updateFood(dt) {
     let nearest = null;
     let nearestDist = INTERACT_DISTANCE;
@@ -573,6 +846,46 @@
     }
     activeInteraction = nearest;
 
+    // Update storage units: reduced spoilage for stored food & player proximity
+    let nearestStorage = null;
+    let nearestStorageDist = 110;
+    storageUnits.forEach((unit) => {
+      const def = STORAGE_TYPES[unit.type];
+      unit.items.forEach((item) => {
+        if (!item.spoiled) {
+          item.spoilTimer += dt;
+          item.freshness = Math.max(
+            0,
+            item.freshness - item.spoilRate * def.spoilMultiplier * dt
+          );
+          if (item.freshness <= 0) {
+            item.freshness = 0;
+            item.spoiled = true;
+          }
+        }
+      });
+
+      unit.hovered = false;
+      const dist = Math.hypot(player.x - unit.x, playerCenterY - unit.y);
+      if (dist < nearestStorageDist) {
+        nearestStorageDist = dist;
+        nearestStorage = unit;
+      }
+    });
+
+    if (nearestStorage) {
+      nearestStorage.hovered = true;
+    }
+    activeStorageTarget = nearestStorage;
+
+    if (openStorage) {
+      storageUiRefreshTimer += dt;
+      if (storageUiRefreshTimer >= 0.25) {
+        storageUiRefreshTimer = 0;
+        renderStorageModal();
+      }
+    }
+
     if (interactionToast.timer > 0) {
       interactionToast.timer = Math.max(0, interactionToast.timer - dt);
     }
@@ -604,7 +917,9 @@
     });
 
     if (state.screen === "level") {
-      updatePlayer(dt);
+      if (!openStorage) {
+        updatePlayer(dt);
+      }
       updateFood(dt);
     }
   }
@@ -1224,6 +1539,111 @@
     ctx.restore();
   }
 
+  function drawStorageUnit(unit) {
+    const def = STORAGE_TYPES[unit.type];
+    const { x, y, width, height, type, hovered, items } = unit;
+    const left = x - width / 2;
+    const top = y - height / 2;
+
+    ctx.save();
+
+    // Ground shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
+    ctx.beginPath();
+    ctx.ellipse(x, top + height + 2, width * 0.54, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Highlight outline when player is nearby
+    if (hovered) {
+      ctx.strokeStyle = type === "fridge" ? "#7ac7e0" : "#8fb359";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(left - 5, top - 5, width + 10, height + 10, 8);
+      ctx.stroke();
+    }
+
+    if (type === "fridge") {
+      // Refrigerator body
+      ctx.fillStyle = "#b8cbd1";
+      ctx.strokeStyle = "#26363d";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(left, top, width, height, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Freezer door divider
+      ctx.strokeStyle = "#4d6670";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(left + 4, top + height * 0.34);
+      ctx.lineTo(left + width - 4, top + height * 0.34);
+      ctx.stroke();
+
+      // Handles
+      ctx.fillStyle = "#566a73";
+      ctx.fillRect(left + width - 16, top + 12, 5, 18);
+      ctx.fillRect(left + width - 16, top + height * 0.42, 5, 28);
+
+      // Cold status LED
+      ctx.fillStyle = "#62d4f0";
+      ctx.beginPath();
+      ctx.arc(left + 16, top + 14, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Regular storage crate
+      ctx.fillStyle = "#6b4e2f";
+      ctx.strokeStyle = "#2b1d10";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(left, top, width, height, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Slats & diagonal brace
+      ctx.strokeStyle = "#4a331d";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(left + 4, top + height * 0.35);
+      ctx.lineTo(left + width - 4, top + height * 0.35);
+      ctx.moveTo(left + 4, top + height * 0.7);
+      ctx.lineTo(left + width - 4, top + height * 0.7);
+      ctx.moveTo(left + 8, top + height - 8);
+      ctx.lineTo(left + width - 8, top + 8);
+      ctx.stroke();
+    }
+
+    // Usage badge above unit
+    const badgeY = top - 16;
+    ctx.fillStyle = "rgba(12, 18, 12, 0.9)";
+    ctx.strokeStyle = type === "fridge" ? "rgba(122, 199, 224, 0.7)" : "rgba(143, 179, 89, 0.7)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x - 36, badgeY - 11, 72, 20, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillStyle = "#edf2e6";
+    ctx.fillText(`${type === "fridge" ? "FRIDGE" : "CRATE"} ${items.length}/${def.capacity}`, x, badgeY + 2);
+
+    // Open prompt when close
+    if (hovered && !openStorage) {
+      ctx.fillStyle = "rgba(12, 18, 12, 0.94)";
+      ctx.strokeStyle = type === "fridge" ? "#7ac7e0" : "#8fb359";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(x - 56, badgeY - 36, 112, 20, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#e8f0df";
+      ctx.fillText("[E] OPEN STORAGE", x, badgeY - 23);
+    }
+
+    ctx.restore();
+  }
+
   function drawConsumeEffects() {
     consumeEffects.forEach((effect) => {
       const alpha = Math.max(0, effect.timer / effect.maxTimer);
@@ -1269,10 +1689,16 @@
       );
       ctx.restore();
 
-      // Depth-sort food items and player by vertical position
-      const drawables = foodItems
+      // Depth-sort storage units, food items, and player by vertical position
+      const drawables = [];
+      storageUnits.forEach((unit) => {
+        drawables.push({ sortY: unit.y + unit.height / 2, draw: () => drawStorageUnit(unit) });
+      });
+      foodItems
         .filter((item) => !item.collected)
-        .map((item) => ({ sortY: item.y + 10, draw: () => drawFoodItem(item) }));
+        .forEach((item) => {
+          drawables.push({ sortY: item.y + 10, draw: () => drawFoodItem(item) });
+        });
       drawables.push({ sortY: player.y, draw: drawPlayer });
       drawables.sort((a, b) => a.sortY - b.sortY);
       drawables.forEach((d) => d.draw());
