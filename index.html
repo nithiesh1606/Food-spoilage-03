@@ -10,6 +10,95 @@
   <main id="game-shell">
     <div id="game-container">
       <canvas id="game-canvas" width="1280" height="720" aria-label="G0663: Food Spoilage game canvas"></canvas>
+
+      <!-- Main Menu Overlay -->
+      <section id="main-menu" class="overlay-screen active" aria-label="Main Menu">
+        <div class="menu-header">
+          <div class="game-code">G0663</div>
+          <h1 class="game-title">FOOD SPOILAGE</h1>
+          <p class="game-subtitle">Survive. Store. Consume.</p>
+        </div>
+
+        <div class="menu-actions">
+          <button id="btn-play" class="menu-btn menu-btn-primary" type="button">
+            PLAY
+          </button>
+          <button id="btn-how-to-play" class="menu-btn menu-btn-secondary" type="button">
+            HOW TO PLAY
+          </button>
+        </div>
+
+        <div class="level-select" aria-label="Level Select">
+          <div class="section-label">LEVEL SELECT</div>
+          <div class="level-cards">
+            <button id="btn-level-1" class="level-card unlocked" type="button" data-level="1">
+              <span class="level-badge">LVL 01</span>
+              <span class="level-name">Level 1</span>
+              <span class="level-meta">Pantry</span>
+              <span class="level-status unlocked-text">UNLOCKED</span>
+            </button>
+
+            <button id="btn-level-2" class="level-card locked" type="button" data-level="2" disabled aria-disabled="true">
+              <span class="level-badge">LVL 02</span>
+              <span class="level-name">Level 2</span>
+              <span class="level-meta">Cold Vault</span>
+              <span class="level-status locked-text">LOCKED</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- How To Play Modal -->
+      <section id="how-to-play-screen" class="overlay-screen" aria-label="How To Play" hidden>
+        <div class="modal-panel">
+          <h2 class="modal-title">HOW TO PLAY</h2>
+          <p class="modal-intro">
+            Keep your food supply fresh for as long as possible inside a failing survival pantry.
+          </p>
+
+          <ul class="instructions-list">
+            <li>
+              <span class="instruction-key">1. INSPECT</span>
+              <span>Check stored food items before spoilage spreads to nearby crates.</span>
+            </li>
+            <li>
+              <span class="instruction-key">2. STORE</span>
+              <span>Move perishables into the best storage boxes to slow down decay.</span>
+            </li>
+            <li>
+              <span class="instruction-key">3. CONSUME</span>
+              <span>Use aging food before it spoils so nothing goes to waste.</span>
+            </li>
+            <li>
+              <span class="instruction-key">4. SURVIVE</span>
+              <span>Complete Level 1 to unlock Level 2: Cold Vault.</span>
+            </li>
+          </ul>
+
+          <div class="modal-actions">
+            <button id="btn-close-instructions" class="menu-btn menu-btn-secondary" type="button">
+              BACK TO MENU
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Active Level Placeholder Overlay -->
+      <section id="level-screen" class="overlay-screen level-screen" aria-label="Active Level" hidden>
+        <div class="level-hud">
+          <div class="level-hud-info">
+            <span id="hud-level-code" class="hud-code">LVL 01</span>
+            <span id="hud-level-name" class="hud-name">Pantry</span>
+          </div>
+          <button id="btn-back-to-menu" class="menu-btn menu-btn-small" type="button">
+            MAIN MENU
+          </button>
+        </div>
+        <div class="level-placeholder-banner">
+          <h2 id="level-banner-title">LEVEL 1 STARTED</h2>
+          <p id="level-banner-desc">Gameplay will be implemented in the next step.</p>
+        </div>
+      </section>
     </div>
   </main>
 
