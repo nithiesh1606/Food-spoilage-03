@@ -32,7 +32,7 @@
       id: 1,
       code: "LVL 01",
       name: "Level 1",
-      location: "Pantry",
+      location: "BASIC FOOD SURVIVAL",
       unlocked: true,
     },
     {
@@ -102,7 +102,7 @@
     },
     reset() {
       this.x = 640;
-      this.y = 520;
+      this.y = 395;
       this.vx = 0;
       this.vy = 0;
       this.facing = 1;
@@ -177,9 +177,31 @@
   let activeStorageTarget = null;
   let openStorage = null;
   let storageUnits = [];
+  let levelObstacles = [];
   let storageUiRefreshTimer = 0;
   let interactionToast = { text: "", timer: 0 };
   let consumeEffects = [];
+
+  function spawnLevelObstacles(levelId) {
+    if (levelId === 1) {
+      // Static obstacles for Level 1: BASIC FOOD SURVIVAL
+      levelObstacles = [
+        // Top back wall shelving units
+        { id: "shelf-l", type: "shelf", x: 100, y: 310, width: 120, height: 34, label: "SHELF" },
+        { id: "shelf-r", type: "shelf", x: 1040, y: 310, width: 140, height: 34, label: "SHELF" },
+        // Center prep table
+        { id: "table-c", type: "table", x: 540, y: 465, width: 200, height: 52, label: "PREP TABLE" },
+        // Lower wall dividers (keep wide walkways open)
+        { id: "wall-l", type: "wall", x: 350, y: 585, width: 110, height: 28, label: "" },
+        { id: "wall-r", type: "wall", x: 820, y: 585, width: 110, height: 28, label: "" },
+      ];
+    } else {
+      levelObstacles = [
+        { id: "table-v1", type: "table", x: 460, y: 430, width: 120, height: 48, label: "COUNTER" },
+        { id: "table-v2", type: "table", x: 700, y: 540, width: 120, height: 48, label: "COUNTER" },
+      ];
+    }
+  }
 
   const STORAGE_TYPES = {
     fridge: {
@@ -425,6 +447,7 @@
     closeStorageModal();
     spawnLevelFood(level.id);
     spawnLevelStorage(level.id);
+    spawnLevelObstacles(level.id);
     updateHud();
     if (ui.hudLevelCode) {
       ui.hudLevelCode.textContent = level.code;
@@ -586,6 +609,51 @@
 
     player.x += player.vx * dt;
     player.y += player.vy * dt;
+
+    // Resolve solid collisions against obstacles and storage units
+    const solids = [
+      ...levelObstacles,
+      ...storageUnits.map((u) => ({
+        x: u.x - u.width / 2,
+        y: u.y - u.height / 2 + 12,
+        width: u.width,
+        height: u.height - 12,
+      })),
+    ];
+
+    solids.forEach((box) => {
+      const pLeft = player.x + player.hitbox.offsetX;
+      const pRight = pLeft + player.hitbox.width;
+      const pTop = player.y + player.hitbox.offsetY;
+      const pBottom = pTop + player.hitbox.height;
+
+      const bLeft = box.x;
+      const bRight = box.x + box.width;
+      const bTop = box.y;
+      const bBottom = box.y + box.height;
+
+      if (pRight > bLeft && pLeft < bRight && pBottom > bTop && pTop < bBottom) {
+        const overlapLeft = pRight - bLeft;
+        const overlapRight = bRight - pLeft;
+        const overlapTop = pBottom - bTop;
+        const overlapBottom = bBottom - pTop;
+        const minOverlap = Math.min(overlapLeft, overlapRight, overlapTop, overlapBottom);
+
+        if (minOverlap === overlapLeft) {
+          player.x -= overlapLeft;
+          player.vx = 0;
+        } else if (minOverlap === overlapRight) {
+          player.x += overlapRight;
+          player.vx = 0;
+        } else if (minOverlap === overlapTop) {
+          player.y -= overlapTop;
+          player.vy = 0;
+        } else {
+          player.y += overlapBottom;
+          player.vy = 0;
+        }
+      }
+    });
 
     // Clamp player collision box inside playable boundaries
     const minX = PLAY_BOUNDS.left - player.hitbox.offsetX;
@@ -1658,6 +1726,69 @@
     ctx.restore();
   }
 
+  function drawObstacle(obs) {
+    const { x, y, width, height, type, label } = obs;
+
+    ctx.save();
+    // Ground shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+    ctx.fillRect(x + 6, y + height - 2, width - 4, 10);
+
+    if (type === "table") {
+      // Wooden prep table
+      ctx.fillStyle = "#5c4228";
+      ctx.strokeStyle = "#2b1d10";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(x, y, width, height, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Tabletop highlight
+      ctx.fillStyle = "#735334";
+      ctx.fillRect(x + 4, y + 4, width - 8, 12);
+
+      // Table legs
+      ctx.fillStyle = "#3a2817";
+      ctx.fillRect(x + 8, y + height - 10, 10, 10);
+      ctx.fillRect(x + width - 18, y + height - 10, 10, 10);
+    } else if (type === "shelf") {
+      // Metal storage shelf
+      ctx.fillStyle = "#2d3830";
+      ctx.strokeStyle = "#18201a";
+      ctx.lineWidth = 2.5;
+      ctx.fillRect(x, y, width, height);
+      ctx.strokeRect(x, y, width, height);
+
+      // Cans/jars on shelf
+      ctx.fillStyle = "#5f705c";
+      ctx.fillRect(x + 14, y + 6, 14, 18);
+      ctx.fillStyle = "#8a6845";
+      ctx.fillRect(x + 36, y + 4, 18, 20);
+      ctx.fillStyle = "#4b6978";
+      ctx.fillRect(x + width - 34, y + 6, 16, 18);
+    } else {
+      // Low concrete divider wall
+      ctx.fillStyle = "#2a312b";
+      ctx.strokeStyle = "#141815";
+      ctx.lineWidth = 2.5;
+      ctx.fillRect(x, y, width, height);
+      ctx.strokeRect(x, y, width, height);
+
+      ctx.fillStyle = "#3a443c";
+      ctx.fillRect(x + 2, y + 2, width - 4, 8);
+    }
+
+    if (label) {
+      ctx.textAlign = "center";
+      ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "rgba(232, 240, 223, 0.7)";
+      ctx.fillText(label, x + width / 2, y + height / 2 + 4);
+    }
+
+    ctx.restore();
+  }
+
   function drawStorageUnit(unit) {
     const def = STORAGE_TYPES[unit.type];
     const { x, y, width, height, type, hovered, items } = unit;
@@ -1808,8 +1939,11 @@
       );
       ctx.restore();
 
-      // Depth-sort storage units, food items, and player by vertical position
+      // Depth-sort obstacles, storage units, food items, and player by vertical position
       const drawables = [];
+      levelObstacles.forEach((obs) => {
+        drawables.push({ sortY: obs.y + obs.height, draw: () => drawObstacle(obs) });
+      });
       storageUnits.forEach((unit) => {
         drawables.push({ sortY: unit.y + unit.height / 2, draw: () => drawStorageUnit(unit) });
       });
